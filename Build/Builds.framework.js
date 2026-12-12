@@ -85,1319 +85,7 @@ var ENVIRONMENT_IS_SHELL = false;
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
 // include: C:/Program Files/Unity/Hub/Editor/6000.5.9f1/Editor/Data/PlaybackEngines/WebGLSupport/BuildTools/UserJsprePlaceholder.js
-Module['WebXR'] = Module['WebXR'] || {};
 
-setTimeout(function () {
-    if (GL && GL.createContext)
-    {
-        GL.createContextOld = GL.createContext;
-        GL.createContext = function (canvas, webGLContextAttributes)
-        {
-            var contextAttributes = {
-                xrCompatible: true
-            };
-
-            if (webGLContextAttributes) {
-                for (var attribute in webGLContextAttributes) {
-                    contextAttributes[attribute] = webGLContextAttributes[attribute];
-                }
-            }
-            
-            return GL.createContextOld(canvas, contextAttributes);
-        }
-
-        const shaderBug = `#version 300 es
-
-#define HLSLCC_ENABLE_UNIFORM_BUFFERS 1
-#if HLSLCC_ENABLE_UNIFORM_BUFFERS
-#define UNITY_UNIFORM
-#else
-#define UNITY_UNIFORM uniform
-#endif
-#define UNITY_SUPPORTS_UNIFORM_LOCATION 0
-#if UNITY_SUPPORTS_UNIFORM_LOCATION
-#define UNITY_LOCATION(x) layout(location = x)
-#define UNITY_BINDING(x) layout(binding = x, std140)
-#else
-#define UNITY_LOCATION(x)
-#define UNITY_BINDING(x) layout(std140)
-#endif
-uniform 	vec4 _ScaleBias;
-uniform 	vec4 _ScaleBiasRt;
-out highp vec2 vs_TEXCOORD0;
-vec4 u_xlat0;
-int u_xlati0;
-uvec2 u_xlatu0;
-vec4 u_xlat1;
-int u_xlati4;
-void main()
-{
-    u_xlati0 = int(uint(uint(gl_VertexID) & 1u));
-    u_xlatu0.y = uint(uint(gl_VertexID) >> 1u);
-    u_xlati4 = (-u_xlati0) + (-int(u_xlatu0.y));
-    u_xlati0 = u_xlati0 + int(u_xlatu0.y);
-    u_xlatu0.x = uint(uint(u_xlati0) & 1u);
-    u_xlat1.xw = vec2(u_xlatu0.yx);
-    vs_TEXCOORD0.xy = u_xlat1.xw * _ScaleBias.xy + _ScaleBias.zw;
-    u_xlati0 = u_xlati4 + 1;
-    u_xlatu0.x = uint(uint(u_xlati0) & 1u);
-    u_xlat1.y = float(u_xlatu0.x);
-    u_xlat0.xy = u_xlat1.xy * _ScaleBiasRt.xy + _ScaleBiasRt.zw;
-    u_xlat0.z = float(-1.0);
-    u_xlat0.w = float(1.0);
-    gl_Position = u_xlat0 * vec4(2.0, -2.0, 1.0, 1.0) + vec4(-1.0, 1.0, 0.0, 0.0);
-    return;
-}`
-        GL.getSourceOld = GL.getSource;
-        // Fix for an issue of wrong values in draw display shader
-        GL.getSource = function (shader, count, string, length) {
-          var source = GL.getSourceOld(shader, count, string, length);
-          if (shaderBug == source) {
-            source = source.replace("vs_TEXCOORD0.xy = u_xlat1.xw * _ScaleBias.xy + _ScaleBias.zw;",
-              "vs_TEXCOORD0.xy = u_xlat1.xw * vec2(1.0, 1.0);");
-          }
-          return source
-        }
-
-        Module.dynCall_v = Module.dynCall_v || function (cb) {
-          return getWasmTableEntry(cb)();
-        };
-        Module.dynCall_vi = Module.dynCall_vi || function (cb, arg1) {
-          return getWasmTableEntry(cb)(arg1);
-        };
-        Module.dynCall_vii = Module.dynCall_vii || function (cb, arg1, arg2) {
-          return getWasmTableEntry(cb)(arg1, arg2);
-        };
-        Module.dynCall_viffffffff = Module.dynCall_viffffffff || function (cb, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9) {
-          return getWasmTableEntry(cb)(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9);
-        };
-    }
-
-
-    (function () {
-      'use strict';
-    
-      function XRData() {
-        this.leftViewRotation =  [0, 0, 0, 1];
-        this.rightViewRotation = [0, 0, 0, 1];
-        this.leftViewPosition =  [0, 0, 0];
-        this.rightViewPosition = [0, 0, 0];
-        this.gamepads = [];
-        this.controllerA = new XRControllerData();
-        this.controllerB = new XRControllerData();
-        this.handLeft = new XRHandData();
-        this.handRight = new XRHandData();
-        this.viewerHitTestPose = new XRHitPoseData();
-        this.frameNumber = 0;
-        this.touchIDs = [];
-        this.touches = [];
-        this.eventsNamesToIDs = {};
-        this.CreateTouch = function (pageElement, xPercentage, yPercentage) {
-          var touchID = 0;
-          while (this.touchIDs.includes(touchID))
-          {
-            touchID++;
-          }
-          var touch = new XRTouch(touchID, pageElement, xPercentage, yPercentage);
-          this.touchIDs.push(touchID);
-          this.touches.push(touch);
-          return touch;
-        }
-        this.RemoveTouch = function (touch) {
-          touch.ended = true;
-          this.touchIDs = this.touchIDs.filter(function(item) {
-            return item !== touch.identifier
-          });
-          this.touches = this.touches.filter(function(item) {
-            return item !== touch
-          });
-        }
-        this.SendTouchEvent = function(JSEventsObject, eventName, target, changedTouches) {
-          var touchEvent = new XRTouchEvent(eventName, target, this.touches, this.touches, changedTouches);
-          JSEventsObject.eventHandlers[this.eventsNamesToIDs[eventName]].eventListenerFunc(touchEvent);
-        }
-      }
-      
-      function XRControllerData() {
-        this.frameIndex = 0;
-        this.enabledIndex = 0;
-        this.handIndex = 0;
-        this.positionXIndex = 0;
-        this.positionYIndex = 0;
-        this.positionZIndex = 0;
-        this.rotationXIndex = 0;
-        this.rotationYIndex = 0;
-        this.rotationZIndex = 0;
-        this.rotationWIndex = 0;
-        this.gripPositionXIndex = 0;
-        this.gripPositionYIndex = 0;
-        this.gripPositionZIndex = 0;
-        this.gripRotationXIndex = 0;
-        this.gripRotationYIndex = 0;
-        this.gripRotationZIndex = 0;
-        this.gripRotationWIndex = 0;
-        this.triggerIndex = 0;
-        this.squeezeIndex = 0;
-        this.thumbstickIndex = 0;
-        this.thumbstickXIndex = 0;
-        this.thumbstickYIndex = 0;
-        this.touchpadIndex = 0;
-        this.touchpadXIndex = 0;
-        this.touchpadYIndex = 0;
-        this.buttonAIndex = 0;
-        this.buttonBIndex = 0;
-        this.updatedGripIndex = 0;
-        this.gamepad = null;
-        this.profiles = [];
-        this.updatedProfiles = 0;
-
-        this.setIndices = function(index) {
-          this.frameIndex = index++;
-          this.enabledIndex = index++;
-          this.handIndex = index++;
-          this.positionXIndex = index++;
-          this.positionYIndex = index++;
-          this.positionZIndex = index++;
-          this.rotationXIndex = index++;
-          this.rotationYIndex = index++;
-          this.rotationZIndex = index++;
-          this.rotationWIndex = index++;
-          this.triggerIndex = index++;
-          this.triggerTouchedIndex = index++;
-          this.squeezeIndex = index++;
-          this.squeezeTouchedIndex = index++;
-          this.thumbstickIndex = index++;
-          this.thumbstickTouchedIndex = index++;
-          this.thumbstickXIndex = index++;
-          this.thumbstickYIndex = index++;
-          this.touchpadIndex = index++;
-          this.touchpadTouchedIndex = index++;
-          this.touchpadXIndex = index++;
-          this.touchpadYIndex = index++;
-          this.buttonAIndex = index++;
-          this.buttonATouchedIndex = index++;
-          this.buttonBIndex = index++;
-          this.buttonBTouchedIndex = index++;
-          this.updatedGripIndex = index++;
-          this.gripPositionXIndex = index++;
-          this.gripPositionYIndex = index++;
-          this.gripPositionZIndex = index++;
-          this.gripRotationXIndex = index++;
-          this.gripRotationYIndex = index++;
-          this.gripRotationZIndex = index++;
-          this.gripRotationWIndex = index;
-        }
-      }
-    
-      function XRHandData() {
-        this.frameIndex = 0;
-        this.enabledIndex = 0;
-        this.handIndex = 0;
-        this.triggerIndex = 0;
-        this.squeezeIndex = 0;
-        this.pointerPositionXIndex = 0;
-        this.pointerPositionYIndex = 0;
-        this.pointerPositionZIndex = 0;
-        this.pointerRotationXIndex = 0;
-        this.pointerRotationYIndex = 0;
-        this.pointerRotationZIndex = 0;
-        this.pointerRotationWIndex = 0;
-        this.jointsStartIndex = 0;
-        this.poses = new Float32Array(16 * 25);
-        this.radii = new Float32Array(25);
-        this.jointQuaternion = new Float32Array(4);
-        this.jointIndex = 0;
-        this.bufferJointIndex = 0;
-        this.handValuesType = 0;
-        this.hasRadii = false;
-        this.pinchSelectDistanceStart = 0.014;
-        this.pinchSelectDistanceEnd = 0.015;
-        this.pinchDistance = 1;
-        this.thumbTip = 4 * 16;
-        this.indexTip = 9 * 16;
-
-        this.setIndices = function(index) {
-          this.frameIndex = index++;
-          this.enabledIndex = index++;
-          this.handIndex = index++;
-          this.triggerIndex = index++;
-          this.squeezeIndex = index++;
-          this.pointerPositionXIndex = index++;
-          this.pointerPositionYIndex = index++;
-          this.pointerPositionZIndex = index++;
-          this.pointerRotationXIndex = index++;
-          this.pointerRotationYIndex = index++;
-          this.pointerRotationZIndex = index++;
-          this.pointerRotationWIndex = index++;
-          this.jointsStartIndex = index;
-        }
-      }
-    
-      function XRHitPoseData() {
-        this.frameIndex = 0;
-        this.availableIndex = 0;
-        this.positionIndices = [0, 0, 0];
-        this.rotationIndices = [0, 0, 0, 0];
-
-        this.setIndices = function(index) {
-          this.frameIndex = index++;
-          this.availableIndex = index++;
-          this.positionIndices[0] = index++;
-          this.positionIndices[1] = index++;
-          this.positionIndices[2] = index++;
-          this.rotationIndices[0] = index++;
-          this.rotationIndices[1] = index++;
-          this.rotationIndices[2] = index++;
-          this.rotationIndices[3] = index;
-        }
-      }
-    
-      function lerp(start, end, percentage)
-      {
-        return start + (end - start) * percentage;
-      }
-    
-      function XRTouch(touchID, pageElement, xPercentage, yPercentage) {
-        this.identifier = touchID;
-        this.ended = false;
-        var rect = pageElement.getBoundingClientRect();
-        // It was pageElement.size / window.devicePixelRatio, but now we treat devicePixelRatio in XR session as 1
-        this.clientX = lerp(rect.left, rect.left + pageElement.width / 1, xPercentage);
-        this.clientY = lerp(rect.top, rect.top + pageElement.height / 1, yPercentage);
-        this.layerX = this.clientX;
-        this.layerY = this.clientY;
-        this.offsetX = this.clientX;
-        this.offsetY = this.clientY;
-        this.pageX = this.clientX;
-        this.pageY = this.clientY;
-        this.x = this.clientX;
-        this.y = this.clientY;
-        this.screenX = this.clientX;
-        this.screenY = this.clientY;
-        this.movementX = 0; // diff between movements
-        this.movementY = 0; // diff between movements
-        this.UpdateTouch = function (pageElement, xPercentage, yPercentage) {
-          var rect = pageElement.getBoundingClientRect();
-          var newClientX = lerp(rect.left, rect.left + pageElement.width / 1, xPercentage);
-          var newClientY = lerp(rect.top, rect.top + pageElement.height / 1, yPercentage);
-          this.movementX = newClientX-this.clientX;
-          this.movementY = newClientY-this.clientY;
-          this.clientX = newClientX;
-          this.clientY = newClientY;
-          this.layerX = this.clientX;
-          this.layerY = this.clientY;
-          this.offsetX = this.clientX;
-          this.offsetY = this.clientY;
-          this.pageX = this.clientX;
-          this.pageY = this.clientY;
-          this.x = this.clientX;
-          this.y = this.clientY;
-          this.screenX = this.clientX;
-          this.screenY = this.clientY;
-        }
-        this.HasMovement = function () {
-          return (this.movementX != 0 || this.movementY != 0);
-        }
-        this.ResetMovement = function () {
-          this.movementX = 0;
-          this.movementY = 0;
-        }
-      }
-      
-      function XRTouchEvent(eventName, target, touches, targetTouchs, changedTouches) {
-        this.type = eventName;
-        this.target = target;
-        this.touches = touches;
-        this.targetTouches = targetTouchs;
-        this.changedTouches = changedTouches;
-        this.ctrlKey = false;
-        this.altKey = false;
-        this.metaKey = false;
-        this.shiftKey = false;
-        this.preventDefault = function () {};
-      }
-    
-      function XRManager() {
-        this.xrSession = null;
-        this.viewerSpace = null;
-        this.viewerHitTestSource = null;
-        this.xrData = new XRData();
-        this.canvas = null;
-        this.ctx = null;
-        this.gameModule = null;
-        this.polyfill = null;
-        this.didNotifyUnity = false;
-        this.isARSupported = false;
-        this.isVRSupported = false;
-        this.onInputEvent = null;
-        this.onSessionVisibilityEvent = null;
-        this.BrowserObject = null;
-        this.JSEventsObject = null;
-        this.touchEventQueue = [];
-        this.init();
-      }
-
-      XRManager.prototype.queueTouchEvent = function (eventName, target, changedTouches) {
-        var touchesSnapshot = this.xrData.touches.slice();
-        var touchEvent = new XRTouchEvent(
-          eventName,
-          target,
-          touchesSnapshot,
-          touchesSnapshot,
-          changedTouches.slice()
-        );
-      
-        this.touchEventQueue.push(touchEvent);
-      }
-
-      XRManager.prototype.dispatchQueuedTouchEvents = function () {
-        while (this.touchEventQueue.length > 0) {
-          var touchEvent = this.touchEventQueue.shift();
-          this.JSEventsObject.eventHandlers[
-            this.xrData.eventsNamesToIDs[touchEvent.type]
-          ].eventListenerFunc(touchEvent);
-        }
-      }
-
-      XRManager.prototype.init = function () {
-        if (window.WebXRPolyfill) {
-          if (window.WebXRPolyfillConfig) {
-            // Configuration options can be found at https://github.com/immersive-web/webxr-polyfill#new-webxrpolyfillconfig
-            // Added WebXR Polyfill Config option in the WebGLTemplates setting.
-            // Can add there "window.WebXRPolyfillConfig = {...}" with the desired configuration.
-            this.polyfill = new WebXRPolyfill(window.WebXRPolyfillConfig);
-          } else {
-            this.polyfill = new WebXRPolyfill();
-          }
-        }
-        
-        this.attachEventListeners();
-        var thisXRMananger = this;
-        navigator.xr.isSessionSupported('immersive-vr').then(function (supported) {
-          thisXRMananger.isVRSupported = supported;
-          if (Module.WebXR.unityLoaded)
-          {
-            document.dispatchEvent(new CustomEvent('onVRSupportedCheck', { detail:{supported:thisXRMananger.isVRSupported} }));
-            thisXRMananger.UpdateXRCapabilities();
-          }
-        });
-    
-        navigator.xr.isSessionSupported('immersive-ar').then(function (supported) {
-          thisXRMananger.isARSupported = supported;
-          if (Module.WebXR.unityLoaded)
-          {
-            document.dispatchEvent(new CustomEvent('onARSupportedCheck', { detail:{supported:thisXRMananger.isARSupported} }));
-            thisXRMananger.UpdateXRCapabilities();
-          }
-        });
-      }
-    
-    
-      XRManager.prototype.attachEventListeners = function () {
-        var onToggleAr = this.toggleAr.bind(this);
-        var onToggleVr = this.toggleVr.bind(this);
-        var onUnityLoaded = this.unityLoaded.bind(this);
-        var onToggleHitTest = this.toggleHitTest.bind(this);
-        var onCallHapticPulse = this.hapticPulse.bind(this);
-
-        Module.WebXR.onUnityLoaded = onUnityLoaded;
-        Module.WebXR.toggleAR = onToggleAr;
-        Module.WebXR.toggleVR = onToggleVr;
-        Module.WebXR.toggleHitTest = onToggleHitTest;
-        Module.WebXR.callHapticPulse = onCallHapticPulse;
-      }
-    
-      XRManager.prototype.onRequestARSession = function () {
-        if (!this.isARSupported) return;
-        if (this.BrowserObject.pauseAsyncCallbacks) {
-          this.BrowserObject.pauseAsyncCallbacks();
-        }
-        this.BrowserObject.mainLoop.pause();
-        var thisXRMananger = this;
-        var tempRender = function () {
-          thisXRMananger.ctx.clearColor(0, 0, 0, 0);
-          thisXRMananger.ctx.clear(thisXRMananger.ctx.COLOR_BUFFER_BIT | thisXRMananger.ctx.DEPTH_BUFFER_BIT);
-        }
-        window.requestAnimationFrame( tempRender );
-        navigator.xr.requestSession('immersive-ar', {
-          requiredFeatures: thisXRMananger.gameModule.WebXR.Settings.ARRequiredReferenceSpace,
-          optionalFeatures: thisXRMananger.gameModule.WebXR.Settings.AROptionalFeatures
-        }).then(function (session) {
-          session.isImmersive = true;
-          session.isInSession = true;
-          session.isAR = true;
-          Module.WebXR.xrSession = session;
-          thisXRMananger.xrSession = session;
-          thisXRMananger.onSessionStarted(session);
-        }).catch(function (error) {
-          if (thisXRMananger.BrowserObject.resumeAsyncCallbacks) {
-            thisXRMananger.BrowserObject.resumeAsyncCallbacks();
-          }
-          thisXRMananger.BrowserObject.mainLoop.resume();
-        });
-      }
-    
-      XRManager.prototype.onRequestVRSession = function () {
-        if (!this.isVRSupported) return;
-        if (this.BrowserObject.pauseAsyncCallbacks) {
-          this.BrowserObject.pauseAsyncCallbacks();
-        }
-        this.BrowserObject.mainLoop.pause();
-        var thisXRMananger = this;
-        var tempRender = function () {
-          thisXRMananger.ctx.clearColor(0, 0, 0, 0);
-          thisXRMananger.ctx.clear(thisXRMananger.ctx.COLOR_BUFFER_BIT | thisXRMananger.ctx.DEPTH_BUFFER_BIT);
-        }
-        window.requestAnimationFrame( tempRender );
-        navigator.xr.requestSession('immersive-vr', {
-          requiredFeatures: thisXRMananger.gameModule.WebXR.Settings.VRRequiredReferenceSpace,
-          optionalFeatures: thisXRMananger.gameModule.WebXR.Settings.VROptionalFeatures
-        }).then(function (session) {
-          session.isImmersive = true;
-          session.isInSession = true;
-          session.isAR = false;
-          Module.WebXR.xrSession = session;
-          thisXRMananger.xrSession = session;
-          thisXRMananger.onSessionStarted(session);
-        }).catch(function (error) {
-          if (thisXRMananger.BrowserObject.resumeAsyncCallbacks) {
-            thisXRMananger.BrowserObject.resumeAsyncCallbacks();
-          }
-          thisXRMananger.BrowserObject.mainLoop.resume();
-        });
-      }
-    
-      XRManager.prototype.exitXRSession = function () {
-        if (!this.xrSession || !this.xrSession.isInSession) {
-          console.warn('No XR display to exit XR mode');
-          return;
-        }
-    
-        this.xrSession.end();
-      }
-    
-      XRManager.prototype.onEndSession = function (xrSessionEvent) {
-        if (xrSessionEvent.session) {
-          xrSessionEvent.session.isInSession = false;
-          xrSessionEvent.session.removeEventListener('select', this.onInputEvent);
-          xrSessionEvent.session.removeEventListener('selectstart', this.onInputEvent);
-          xrSessionEvent.session.removeEventListener('selectend', this.onInputEvent);
-          xrSessionEvent.session.removeEventListener('squeeze', this.onInputEvent);
-          xrSessionEvent.session.removeEventListener('squeezestart', this.onInputEvent);
-          xrSessionEvent.session.removeEventListener('squeezeend', this.onInputEvent);
-          xrSessionEvent.session.removeEventListener('visibilitychange', this.onSessionVisibilityEvent);
-        }
-    
-        if (this.viewerHitTestSource) {
-          this.viewerHitTestSource.cancel();
-          this.viewerHitTestSource = null;
-        }
-        
-        this.removeRemainingTouches();
-        this.touchEventQueue.length = 0;
-
-        Module.HEAPF32[this.xrData.controllerA.frameIndex] = -1; // XRControllerData.frame
-        Module.HEAPF32[this.xrData.controllerB.frameIndex] = -1; // XRControllerData.frame
-        Module.HEAPF32[this.xrData.controllerA.enabledIndex] = 0; // XRControllerData.enabled
-        Module.HEAPF32[this.xrData.controllerB.enabledIndex] = 0; // XRControllerData.enabled
-
-        Module.HEAPF32[this.xrData.handLeft.frameIndex] = -1; // XRHandData.frame
-        Module.HEAPF32[this.xrData.handRight.frameIndex] = -1; // XRHandData.frame
-        Module.HEAPF32[this.xrData.handLeft.enabledIndex] = 0; // XRHandData.enabled
-        Module.HEAPF32[this.xrData.handRight.enabledIndex] = 0; // XRHandData.enabled
-
-        this.gameModule.WebXR.OnEndXR();
-        this.didNotifyUnity = false;
-        var pixelRatio = Module.devicePixelRatio || window.devicePixelRatio || 1;
-        this.canvas.width = this.canvas.parentElement.clientWidth * pixelRatio;
-        this.canvas.height = this.canvas.parentElement.clientHeight * pixelRatio;
-
-        if (this.BrowserObject.pauseAsyncCallbacks) {
-          this.BrowserObject.pauseAsyncCallbacks();
-        }
-        this.BrowserObject.mainLoop.pause();
-        this.ctx.dontClearAlphaOnly = false;
-        this.ctx.bindFramebuffer(this.ctx.FRAMEBUFFER, null);
-        var thisXRMananger = this;
-        window.setTimeout(function () {
-          if (thisXRMananger.BrowserObject.resumeAsyncCallbacks) {
-            thisXRMananger.BrowserObject.resumeAsyncCallbacks();
-          }
-          thisXRMananger.BrowserObject.mainLoop.resume();
-        });
-      }
-      
-      XRManager.prototype.removeRemainingTouches = function () {
-        while (this.xrData.touches.length > 0)
-        {
-          var touch = this.xrData.touches[0];
-          this.xrData.RemoveTouch(touch);
-          this.xrData.SendTouchEvent(this.JSEventsObject, "touchend", this.canvas, [touch]);
-        }
-      }
-      
-      XRManager.prototype.onInputSourceEvent = function (xrInputSourceEvent) {
-        if (xrInputSourceEvent.type && xrInputSourceEvent.inputSource
-            && xrInputSourceEvent.inputSource.handedness != 'none') {
-          var hand = 0;
-          var inputSource = xrInputSourceEvent.inputSource;
-          var xrData = this.xrData;
-          var controller = this.xrData.controllerA;
-          if (inputSource.handedness == 'left') {
-              hand = 1;
-              controller = this.xrData.controllerB;
-          } else if (inputSource.handedness == 'right') {
-              hand = 2;
-          }
-          
-          Module.HEAPF32[controller.enabledIndex] = 1; // XRControllerData.enabled
-          Module.HEAPF32[controller.handIndex] = hand; // XRControllerData.hand
-          
-          switch (xrInputSourceEvent.type) {
-            case "select":
-              Module.HEAPF32[controller.triggerIndex] = 1; // XRControllerData.trigger
-              break;
-            case "selectstart":
-              Module.HEAPF32[controller.triggerIndex] = 1; // XRControllerData.trigger
-              break;
-            case "selectend":
-              Module.HEAPF32[controller.triggerIndex] = 0; // XRControllerData.trigger
-              break;
-            case "squeeze":
-              Module.HEAPF32[controller.squeezeIndex] = 1; // XRControllerData.squeeze
-              break;
-            case "squeezestart":
-              Module.HEAPF32[controller.squeezeIndex] = 1; // XRControllerData.squeeze
-              break;
-            case "squeezeend":
-              Module.HEAPF32[controller.squeezeIndex] = 0; // XRControllerData.squeeze
-              break;
-          }
-          
-          if (hand == 0 || hand == 2) {
-            Module.HEAPF32[xrData.handRight.squeezeIndex] = Module.HEAPF32[controller.squeezeIndex]; // XRHandData.squeeze
-          } else {
-            Module.HEAPF32[xrData.handLeft.squeezeIndex] = Module.HEAPF32[controller.squeezeIndex]; // XRHandData.squeeze
-          }
-        } else {
-          var xPercentage = 0.5;
-          var yPercentage = 0.5;
-          var inputSource = xrInputSourceEvent.inputSource;
-          if (inputSource) {
-            if (inputSource.gamepad &&
-                inputSource.gamepad.axes) {
-              xPercentage = (inputSource.gamepad.axes[0] + 1.0) * 0.5;
-              yPercentage = (inputSource.gamepad.axes[1] + 1.0) * 0.5;
-            }
-            switch (xrInputSourceEvent.type) {
-              case "select": // 9 touchmove
-                // no need to call touchmove here
-                break;
-              case "selectstart": // 7 touchstart
-                inputSource.xrTouchObject = this.xrData.CreateTouch(this.canvas, xPercentage, yPercentage);
-                this.queueTouchEvent("touchstart", this.canvas, [inputSource.xrTouchObject]);
-                break;
-              case "selectend": // 8 touchend
-                if (inputSource.xrTouchObject) {
-                  this.xrData.RemoveTouch(inputSource.xrTouchObject);
-                  this.queueTouchEvent("touchend", this.canvas, [inputSource.xrTouchObject]);
-                  inputSource.xrTouchObject = null;
-                }
-                break;
-            }
-          }
-        }
-      }
-
-      XRManager.prototype.onVisibilityChange = function (event) {
-        this.gameModule.WebXR.OnVisibilityChange(this.xrSession.visibilityState);
-      }
-
-      XRManager.prototype.toggleAr = function () {
-        if (!this.gameModule)
-        {
-          return;
-        }
-        if (this.xrSession && this.xrSession.isInSession) {
-          this.exitXRSession();
-        } else {
-          this.onRequestARSession();
-        }
-      }
-    
-      XRManager.prototype.toggleVr = function () {
-        if (!this.gameModule)
-        {
-          return;
-        }
-        if (this.xrSession && this.xrSession.isInSession) {
-          this.exitXRSession();
-        } else {
-          this.onRequestVRSession();
-        }
-      }
-    
-      XRManager.prototype.toggleHitTest = function () {
-        if (!this.gameModule)
-        {
-          return;
-        }
-        if (this.xrSession && this.xrSession.isInSession && this.xrSession.isAR) {
-          if (this.viewerHitTestSource) {
-            this.viewerHitTestSource.cancel();
-            this.viewerHitTestSource = null;
-          } else {
-            var thisXRMananger = this;
-            this.xrSession.requestReferenceSpace('local').then(function (refSpace) {
-              thisXRMananger.xrSession.localRefSpace = refSpace;
-            });
-            this.xrSession.requestReferenceSpace('viewer').then(function (refSpace) {
-              thisXRMananger.viewerSpace = refSpace;
-              thisXRMananger.xrSession.requestHitTestSource({space: thisXRMananger.viewerSpace}).then(function (hitTestSource) {
-                thisXRMananger.viewerHitTestSource = hitTestSource;
-              });
-            });
-          }
-        }
-      }
-      
-      XRManager.prototype.hapticPulse = function (hapticPulseAction) {
-        var controller = null;
-        switch(hapticPulseAction.detail.controller)
-        {
-          case 0:
-          case 2:
-            controller = this.xrData.controllerA;
-            break;
-          case 1:
-            controller = this.xrData.controllerB;
-            break;
-        }
-        if (controller && Module.HEAPF32[controller.enabledIndex] == 1 && controller.gamepad && controller.gamepad.hapticActuators && controller.gamepad.hapticActuators.length > 0)
-        {
-          controller.gamepad.hapticActuators[0].pulse(hapticPulseAction.detail.intensity, hapticPulseAction.detail.duration);
-        }
-      }
-    
-      XRManager.prototype.setGameModule = function (gameModule) {
-        if (gameModule && !this.gameModule) {
-          this.gameModule = gameModule;
-          this.canvas = this.gameModule.canvas;
-          this.ctx = this.gameModule.ctx;
-    
-          var thisXRMananger = this;
-          this.JSEventsObject = this.gameModule.WebXR.GetJSEventsObject();
-          for (var i = 0; i < this.JSEventsObject.eventHandlers.length; i++) {
-            this.xrData.eventsNamesToIDs[this.JSEventsObject.eventHandlers[i].eventTypeString] = i;
-          }
-          this.BrowserObject = this.gameModule.WebXR.GetBrowserObject();
-          this.BrowserObject.requestAnimationFrame = function (func) {
-            if (thisXRMananger.xrSession && thisXRMananger.xrSession.isInSession) {
-              return thisXRMananger.xrSession.requestAnimationFrame(function (time, xrFrame) {
-                thisXRMananger.animate(xrFrame);
-                // Patch: dispatch Unity touch events inside XR rAF
-                thisXRMananger.dispatchQueuedTouchEvents();
-                func(time);
-                // Fix for an issue of switch to setTimeout instead of rAF
-                if (thisXRMananger.BrowserObject.mainLoop.timingMode == 0) {
-                  _emscripten_set_main_loop_timing(1, 1);
-                }
-              });
-            } else {
-              window.requestAnimationFrame(func);
-            }
-          };
-
-          Module.WebXR.startRenderSpectatorCamera = function () {
-            Module.WebXR.isSpectatorCameraRendering = true;
-            thisXRMananger.ctx.bindFramebuffer(thisXRMananger.ctx.FRAMEBUFFER, null);
-          }
-
-          // bindFramebuffer frameBufferObject null in XRSession should use XRWebGLLayer FBO instead
-          thisXRMananger.ctx.oldBindFramebuffer = thisXRMananger.ctx.bindFramebuffer;
-          thisXRMananger.ctx.bindFramebuffer = function (target, fbo) {
-            if (!fbo && !Module.WebXR.isSpectatorCameraRendering) {
-              if (thisXRMananger.xrSession && thisXRMananger.xrSession.isInSession) {
-                if (thisXRMananger.xrSession.renderState.baseLayer) {
-                  fbo = thisXRMananger.xrSession.renderState.baseLayer.framebuffer
-                }
-              }
-            }
-            return thisXRMananger.ctx.oldBindFramebuffer(target, fbo)
-          };
-        }
-      }
-    
-      XRManager.prototype.unityLoaded = function (event) {
-        Module.WebXR.unityLoaded = 'true';
-    
-        this.setGameModule(event.detail.module);
-    
-        document.dispatchEvent(new CustomEvent('onARSupportedCheck', { detail:{supported:this.isARSupported} }));
-        document.dispatchEvent(new CustomEvent('onVRSupportedCheck', { detail:{supported:this.isVRSupported} }));
-    
-        this.UpdateXRCapabilities();
-        
-        this.onInputEvent = this.onInputSourceEvent.bind(this);
-        this.onSessionVisibilityEvent = this.onVisibilityChange.bind(this);
-      }
-    
-      XRManager.prototype.UpdateXRCapabilities = function() {
-        // Send browser capabilities to Unity.
-        this.gameModule.WebXR.OnXRCapabilities(this.isARSupported, this.isVRSupported);
-      }
-      
-      // http://answers.unity.com/answers/11372/view.html
-      XRManager.prototype.quaternionFromMatrix = function(offset, matrix, quaternion) {
-        quaternion[3] = Math.sqrt( Math.max( 0, 1 + matrix[offset+0] + matrix[offset+5] + matrix[offset+10] ) ) / 2; 
-        quaternion[0] = Math.sqrt( Math.max( 0, 1 + matrix[offset+0] - matrix[offset+5] - matrix[offset+10] ) ) / 2; 
-        quaternion[1] = Math.sqrt( Math.max( 0, 1 - matrix[offset+0] + matrix[offset+5] - matrix[offset+10] ) ) / 2; 
-        quaternion[2] = Math.sqrt( Math.max( 0, 1 - matrix[offset+0] - matrix[offset+5] + matrix[offset+10] ) ) / 2; 
-        quaternion[0] *= Math.sign( quaternion[0] * ( matrix[offset+6] - matrix[offset+9] ) );
-        quaternion[1] *= Math.sign( quaternion[1] * ( matrix[offset+8] - matrix[offset+2] ) );
-        quaternion[2] *= Math.sign( quaternion[2] * ( matrix[offset+1] - matrix[offset+4] ) );
-      }
-
-      XRManager.prototype.vector3Distance = function(ax, ay, az, bx, by, bz) {
-        return Math.sqrt(
-          Math.pow(ax - bx, 2) +
-          Math.pow(ay - by, 2) +
-          Math.pow(az - bz, 2));
-      }
-
-      XRManager.prototype.getXRControllersData = function(frame, inputSources, refSpace, xrData) {
-        Module.HEAPF32[xrData.handLeft.frameIndex] = xrData.frameNumber; // XRHandData.frame
-        Module.HEAPF32[xrData.handRight.frameIndex] = xrData.frameNumber; // XRHandData.frame
-        Module.HEAPF32[xrData.handLeft.enabledIndex] = 0; // XRHandData.enabled
-        Module.HEAPF32[xrData.handRight.enabledIndex] = 0; // XRHandData.enabled
-        Module.HEAPF32[xrData.controllerA.frameIndex] = xrData.frameNumber; // XRControllerData.frame
-        Module.HEAPF32[xrData.controllerB.frameIndex] = xrData.frameNumber; // XRControllerData.frame
-        Module.HEAPF32[xrData.controllerA.enabledIndex] = 0; // XRControllerData.enabled
-        Module.HEAPF32[xrData.controllerB.enabledIndex] = 0; // XRControllerData.enabled
-        if (!inputSources || !inputSources.length || inputSources.length == 0) {
-          this.removeRemainingTouches();
-          return;
-        }
-        var touchesToSend = [];
-        for (var i = 0; i < inputSources.length; i++) {
-          var inputSource = inputSources[i];
-          // Show the input source if it has a grip space
-          if (inputSource.hand) {
-            var xrHand = xrData.handLeft;
-            Module.HEAPF32[xrHand.handIndex] = 1; // XRHandData.hand
-            if (inputSource.handedness == 'right') {
-              xrHand = xrData.handRight;
-              Module.HEAPF32[xrHand.handIndex] = 2; // XRHandData.hand
-            }
-            Module.HEAPF32[xrHand.enabledIndex] = 1; // XRHandData.enabled
-
-            if (xrHand.handValuesType == 0) {
-              if (inputSource.hand.values) {
-                xrHand.handValuesType = 1
-              } else {
-                xrHand.handValuesType = 2
-              }
-            }
-            if (!frame.fillPoses(
-                xrHand.handValuesType == 1 ? inputSource.hand.values() : inputSource.hand,
-                refSpace,
-                xrHand.poses)) {
-              Module.HEAPF32[xrHand.enabledIndex] = 0; // XRHandData.enabled
-              continue;
-            }
-            if (!xrHand.hasRadii)
-            {
-              xrHand.hasRadii = frame.fillJointRadii(
-                xrHand.handValuesType == 1 ? inputSource.hand.values() : inputSource.hand,
-                xrHand.radii);
-            }
-            xrHand.bufferJointIndex = xrHand.jointsStartIndex;
-            for (var j = 0; j < 25; j++) {
-              xrHand.jointIndex = j*16;
-              if (!isNaN(xrHand.poses[xrHand.jointIndex])) {
-                Module.HEAPF32[xrHand.bufferJointIndex++] = xrHand.poses[xrHand.jointIndex+12]; // XRJointData.position.x
-                Module.HEAPF32[xrHand.bufferJointIndex++] = xrHand.poses[xrHand.jointIndex+13]; // XRJointData.position.y
-                Module.HEAPF32[xrHand.bufferJointIndex++] = -xrHand.poses[xrHand.jointIndex+14]; // XRJointData.position.z
-                this.quaternionFromMatrix(xrHand.jointIndex, xrHand.poses, xrHand.jointQuaternion);
-                Module.HEAPF32[xrHand.bufferJointIndex++] = -xrHand.jointQuaternion[0]; // XRJointData.rotation.x
-                Module.HEAPF32[xrHand.bufferJointIndex++] = -xrHand.jointQuaternion[1]; // XRJointData.rotation.y
-                Module.HEAPF32[xrHand.bufferJointIndex++] = xrHand.jointQuaternion[2]; // XRJointData.rotation.z
-                Module.HEAPF32[xrHand.bufferJointIndex++] = xrHand.jointQuaternion[3]; // XRJointData.rotation.w
-                if (!isNaN(xrHand.radii[j])) {
-                  Module.HEAPF32[xrHand.bufferJointIndex] = xrHand.radii[j]; // XRJointData.radius
-                }
-                xrHand.bufferJointIndex++;
-              }
-            }
-            // Get pointer pose for hand
-            var inputRayPose = frame.getPose(inputSource.targetRaySpace, refSpace);
-            if (inputRayPose) {
-              var position = inputRayPose.transform.position;
-              var orientation = inputRayPose.transform.orientation;
-              Module.HEAPF32[xrHand.pointerPositionXIndex] = position.x; // XRHandData.pointerPositionX
-              Module.HEAPF32[xrHand.pointerPositionYIndex] = position.y; // XRHandData.pointerPositionY
-              Module.HEAPF32[xrHand.pointerPositionZIndex] = -position.z; // XRHandData.pointerPositionZ
-              Module.HEAPF32[xrHand.pointerRotationXIndex] = -orientation.x; // XRHandData.pointerRotationX
-              Module.HEAPF32[xrHand.pointerRotationYIndex] = -orientation.y; // XRHandData.pointerRotationY
-              Module.HEAPF32[xrHand.pointerRotationZIndex] = orientation.z; // XRHandData.pointerRotationZ
-              Module.HEAPF32[xrHand.pointerRotationWIndex] = orientation.w; // XRHandData.pointerRotationW
-            }
-            xrHand.pinchDistance = 1;
-            if (!isNaN(xrHand.poses[xrHand.thumbTip])
-                && !isNaN(xrHand.poses[xrHand.indexTip])) {
-              xrHand.pinchDistance = this.vector3Distance(xrHand.poses[xrHand.thumbTip + 12],
-                xrHand.poses[xrHand.thumbTip + 13],
-                xrHand.poses[xrHand.thumbTip + 14],
-                xrHand.poses[xrHand.indexTip + 12],
-                xrHand.poses[xrHand.indexTip + 13],
-                xrHand.poses[xrHand.indexTip + 14]);
-            }
-            if (Module.HEAPF32[xrHand.triggerIndex] === 0) {
-              Module.HEAPF32[xrHand.triggerIndex] = xrHand.pinchDistance <= xrHand.pinchSelectDistanceStart ? 1 : 0;
-            } else {
-              Module.HEAPF32[xrHand.triggerIndex] = xrHand.pinchDistance > xrHand.pinchSelectDistanceEnd ? 0 : 1;
-            }
-          } else if (inputSource.gripSpace) {
-            var inputRayPose = frame.getPose(inputSource.targetRaySpace, refSpace);
-            if (inputRayPose) {
-              var position = inputRayPose.transform.position;
-              var orientation = inputRayPose.transform.orientation;
-              var hand = 0;
-              var controller = xrData.controllerA;
-              if (inputSource.handedness == 'left') {
-                hand = 1;
-                controller = xrData.controllerB;
-              } else if (inputSource.handedness == 'right') {
-                hand = 2;
-              }
-              
-              Module.HEAPF32[controller.enabledIndex] = 1; // XRControllerData.enabled
-              Module.HEAPF32[controller.handIndex] = hand; // XRControllerData.hand
-
-              if (controller.updatedProfiles == 0 && inputSource.profiles.length > 0) {
-                controller.profiles = inputSource.profiles;
-                controller.updatedProfiles = 1;
-              }
-              
-              Module.HEAPF32[controller.positionXIndex] = position.x; // XRControllerData.positionX
-              Module.HEAPF32[controller.positionYIndex] = position.y; // XRControllerData.positionY
-              Module.HEAPF32[controller.positionZIndex] = -position.z; // XRControllerData.positionZ
-              
-              Module.HEAPF32[controller.rotationXIndex] = -orientation.x; // XRControllerData.rotationX
-              Module.HEAPF32[controller.rotationYIndex] = -orientation.y; // XRControllerData.rotationY
-              Module.HEAPF32[controller.rotationZIndex] = orientation.z; // XRControllerData.rotationZ
-              Module.HEAPF32[controller.rotationWIndex] = orientation.w; // XRControllerData.rotationW
-
-              if (inputSource.gripSpace) {
-                var inputPose = frame.getPose(inputSource.gripSpace, refSpace);
-                if (inputPose) {
-                  var gripPosition = inputPose.transform.position;
-                  var gripOrientation = inputPose.transform.orientation;
-
-                  Module.HEAPF32[controller.gripPositionXIndex] = gripPosition.x; // XRControllerData.gripPositionX
-                  Module.HEAPF32[controller.gripPositionYIndex] = gripPosition.y; // XRControllerData.gripPositionY
-                  Module.HEAPF32[controller.gripPositionZIndex] = -gripPosition.z; // XRControllerData.gripPositionZ
-
-                  Module.HEAPF32[controller.gripRotationXIndex] = -gripOrientation.x; // XRControllerData.gripRotationX
-                  Module.HEAPF32[controller.gripRotationYIndex] = -gripOrientation.y; // XRControllerData.gripRotationY
-                  Module.HEAPF32[controller.gripRotationZIndex] = gripOrientation.z; // XRControllerData.gripRotationZ
-                  Module.HEAPF32[controller.gripRotationWIndex] = gripOrientation.w; // XRControllerData.gripRotationW
-
-                  Module.HEAPF32[controller.updatedGripIndex] = 1; // XRControllerData.updatedGrip
-                }
-              }
-              
-              // if there's gamepad, use the xr-standard mapping
-              if (inputSource.gamepad) {
-                for (var j = 0; j < inputSource.gamepad.buttons.length; j++) {
-                  switch (j) {
-                    case 0:
-                      Module.HEAPF32[controller.triggerIndex] = inputSource.gamepad.buttons[j].value; // XRControllerData.trigger
-                      Module.HEAPF32[controller.triggerTouchedIndex] = inputSource.gamepad.buttons[j].touched; // XRControllerData.triggerTouched
-                      break;
-                    case 1:
-                      Module.HEAPF32[controller.squeezeIndex] = inputSource.gamepad.buttons[j].value; // XRControllerData.squeeze
-                      Module.HEAPF32[controller.squeezeTouchedIndex] = inputSource.gamepad.buttons[j].touched; // XRControllerData.squeezeTouched
-                      break;
-                    case 2:
-                      Module.HEAPF32[controller.touchpadIndex] = inputSource.gamepad.buttons[j].value; // XRControllerData.touchpad
-                      Module.HEAPF32[controller.touchpadTouchedIndex] = inputSource.gamepad.buttons[j].touched; // XRControllerData.touchpadTouched
-                      break;
-                    case 3:
-                      Module.HEAPF32[controller.thumbstickIndex] = inputSource.gamepad.buttons[j].value; // XRControllerData.thumbstick
-                      Module.HEAPF32[controller.thumbstickTouchedIndex] = inputSource.gamepad.buttons[j].touched; // XRControllerData.thumbstickTouched
-                      break;
-                    case 4:
-                      Module.HEAPF32[controller.buttonAIndex] = inputSource.gamepad.buttons[j].value; // XRControllerData.buttonA
-                      Module.HEAPF32[controller.buttonATouchedIndex] = inputSource.gamepad.buttons[j].touched; // XRControllerData.buttonATouched
-                      break;
-                    case 5:
-                      Module.HEAPF32[controller.buttonBIndex] = inputSource.gamepad.buttons[j].value; // XRControllerData.buttonB
-                      Module.HEAPF32[controller.buttonBTouchedIndex] = inputSource.gamepad.buttons[j].touched; // XRControllerData.buttonBTouched
-                      break;
-                  }
-                }
-                
-                if (Module.HEAPF32[controller.triggerIndex] <= 0.02) {
-                  Module.HEAPF32[controller.triggerIndex] = 0;
-                } else if (Module.HEAPF32[controller.triggerIndex] >= 0.98) {
-                  Module.HEAPF32[controller.triggerIndex] = 1;
-                }
-                
-                if (Module.HEAPF32[controller.squeezeIndex] <= 0.02) {
-                  Module.HEAPF32[controller.squeezeIndex] = 0;
-                } else if (Module.HEAPF32[controller.squeezeIndex] >= 0.98) {
-                  Module.HEAPF32[controller.squeezeIndex] = 1;
-                }
-                
-                for (var j = 0; j < inputSource.gamepad.axes.length; j++) {
-                  switch (j) {
-                    case 0:
-                      Module.HEAPF32[controller.touchpadXIndex] = inputSource.gamepad.axes[j]; // XRControllerData.touchpadX
-                      break;
-                    case 1:
-                      Module.HEAPF32[controller.touchpadYIndex] = -inputSource.gamepad.axes[j]; // XRControllerData.touchpadY
-                      break;
-                    case 2:
-                      Module.HEAPF32[controller.thumbstickXIndex] = inputSource.gamepad.axes[j]; // XRControllerData.thumbstickX
-                      break;
-                    case 3:
-                      Module.HEAPF32[controller.thumbstickYIndex] = -inputSource.gamepad.axes[j]; // XRControllerData.thumbstickY
-                      break;
-                  }
-                }
-              }
-              controller.gamepad = inputSource.gamepad;
-            }
-          } else if (inputSource.xrTouchObject && !inputSource.xrTouchObject.ended && inputSource.gamepad && inputSource.gamepad.axes) {
-            inputSource.xrTouchObject.UpdateTouch( this.canvas,
-                                                   (inputSource.gamepad.axes[0] + 1.0) * 0.5,
-                                                   (inputSource.gamepad.axes[1] + 1.0) * 0.5);
-            if (inputSource.xrTouchObject.HasMovement()) {
-              touchesToSend.push(inputSource.xrTouchObject);
-            }
-          }
-        }
-        if (touchesToSend.length > 0) {
-          this.queueTouchEvent("touchmove", this.canvas, touchesToSend);
-          for (var i = 0; i < touchesToSend.length; i++) {
-            touchesToSend[i].ResetMovement();
-          }
-        }
-      }
-    
-      XRManager.prototype.onSessionStarted = function (session) {
-        var webXRSettings = this.gameModule.WebXR.Settings;
-        var glLayerOptions = {
-          alpha: true,
-          antialias: true,
-          depth: true,
-          stencil: true
-        };
-        if (webXRSettings.UseFramebufferScaleFactor) {
-          var scaleFactor = webXRSettings.FramebufferScaleFactor;
-          if (webXRSettings.UseNativeResolution && XRWebGLLayer.getNativeFramebufferScaleFactor) {
-            scaleFactor = XRWebGLLayer.getNativeFramebufferScaleFactor(session);
-          }
-          glLayerOptions.framebufferScaleFactor = scaleFactor;
-        }
-        var glLayer = new XRWebGLLayer(session, this.ctx, glLayerOptions);
-        session.updateRenderState({ baseLayer: glLayer });
-        
-        var refSpaceType = 'viewer';
-        if (session.isImmersive) {
-          refSpaceType = webXRSettings.VRRequiredReferenceSpace[0];
-          if (session.isAR) {
-            refSpaceType = webXRSettings.ARRequiredReferenceSpace[0];
-            this.ctx.dontClearAlphaOnly = true;
-          }
-    
-          var onSessionEnded = this.onEndSession.bind(this);
-          session.addEventListener('end', onSessionEnded);
-    
-          this.canvas.width = glLayer.framebufferWidth;
-          this.canvas.height = glLayer.framebufferHeight;
-          
-          session.addEventListener('select', this.onInputEvent);
-          session.addEventListener('selectstart', this.onInputEvent);
-          session.addEventListener('selectend', this.onInputEvent);
-          session.addEventListener('squeeze', this.onInputEvent);
-          session.addEventListener('squeezestart', this.onInputEvent);
-          session.addEventListener('squeezeend', this.onInputEvent);
-          session.addEventListener('visibilitychange', this.onSessionVisibilityEvent);
-    
-          this.xrData.controllerA.setIndices(Module.ControllersArrayOffset);
-          this.xrData.controllerB.setIndices(Module.ControllersArrayOffset + 34);
-          this.xrData.handLeft.setIndices(Module.HandsArrayOffset);
-          this.xrData.handRight.setIndices(Module.HandsArrayOffset + 212);
-          this.xrData.viewerHitTestPose.setIndices(Module.ViewerHitTestPoseArrayOffset);
-          this.xrData.controllerA.updatedProfiles = 0;
-          this.xrData.controllerB.updatedProfiles = 0;
-          this.xrData.controllerA.profiles = [];
-          this.xrData.controllerB.profiles = [];
-          Module.HEAPF32[this.xrData.controllerA.updatedGripIndex] = 0; // XRControllerData.updatedGrip
-          Module.HEAPF32[this.xrData.controllerB.updatedGripIndex] = 0; // XRControllerData.updatedGrip
-          Module.HEAPF32[this.xrData.viewerHitTestPose.frameIndex] = -1; // XRHitPoseData.frame
-          Module.HEAPF32[this.xrData.viewerHitTestPose.availableIndex] = 0; // XRHitPoseData.available
-        }
-        var thisXRMananger = this;
-        session.requestReferenceSpace(refSpaceType).then(function (refSpace) {
-          session.refSpace = refSpace;
-          var tempRaf = function (time, xrFrame) {
-            if (thisXRMananger.animate(xrFrame))
-            {
-              if (thisXRMananger.BrowserObject.resumeAsyncCallbacks) {
-                thisXRMananger.BrowserObject.resumeAsyncCallbacks();
-              }
-              thisXRMananger.BrowserObject.mainLoop.resume();
-            } else {
-              // No XR session yet
-              session.requestAnimationFrame(tempRaf);
-            }
-          }
-          session.requestAnimationFrame(tempRaf);
-        });
-      }
-    
-      XRManager.prototype.animate = function (frame) {
-        var session = frame.session;
-        if (!session) {
-          return this.didNotifyUnity;
-        }
-        
-        var glLayer = session.renderState.baseLayer;
-        
-        if (this.canvas.width != glLayer.framebufferWidth ||
-            this.canvas.height != glLayer.framebufferHeight)
-        {
-          this.canvas.width = glLayer.framebufferWidth;
-          this.canvas.height = glLayer.framebufferHeight;
-        }
-
-        Module.WebXR.isSpectatorCameraRendering = false;
-        this.ctx.bindFramebuffer(this.ctx.FRAMEBUFFER, glLayer.framebuffer);
-        if (session.isAR) {
-          // Workaround for Chromium depth bug https://bugs.chromium.org/p/chromium/issues/detail?id=1167450#c21
-          this.ctx.depthMask(false);
-          this.ctx.clear(this.ctx.DEPTH_BUFFER_BIT);
-          this.ctx.depthMask(true);
-        } else {
-          this.ctx.clear(this.ctx.COLOR_BUFFER_BIT | this.ctx.DEPTH_BUFFER_BIT);
-        }
-        
-        var pose = frame.getViewerPose(session.refSpace);
-        if (!pose) {
-          return this.didNotifyUnity;
-        }
-    
-        if (!session.isImmersive)
-        {
-          return this.didNotifyUnity;
-        }
-    
-        var xrData = this.xrData;
-        xrData.frameNumber++;
-    
-        for (var i = 0; i < pose.views.length; i++) {
-          var view = pose.views[i];
-          var transformMatrix = view.transform.matrix;
-          if (view.eye === "left" || view.eye === "none") {
-            Module.HEAPF32.set(view.projectionMatrix, Module.XRSharedArrayOffset); // leftProjectionMatrix
-            this.quaternionFromMatrix(0, transformMatrix, xrData.leftViewRotation);
-            xrData.leftViewRotation[0] = -xrData.leftViewRotation[0];
-            xrData.leftViewRotation[1] = -xrData.leftViewRotation[1];
-            xrData.leftViewPosition[0] = transformMatrix[12];
-            xrData.leftViewPosition[1] = transformMatrix[13];
-            xrData.leftViewPosition[2] = -transformMatrix[14];
-            Module.HEAPF32.set(xrData.leftViewRotation, Module.XRSharedArrayOffset + 32); // leftViewRotation
-            Module.HEAPF32.set(xrData.leftViewPosition, Module.XRSharedArrayOffset + 40); // leftViewPosition
-          } else if (view.eye === 'right') {
-            Module.HEAPF32.set(view.projectionMatrix, Module.XRSharedArrayOffset + 16); // rightProjectionMatrix
-            this.quaternionFromMatrix(0, transformMatrix, xrData.rightViewRotation);
-            xrData.rightViewRotation[0] = -xrData.rightViewRotation[0];
-            xrData.rightViewRotation[1] = -xrData.rightViewRotation[1];
-            xrData.rightViewPosition[0] = transformMatrix[12];
-            xrData.rightViewPosition[1] = transformMatrix[13];
-            xrData.rightViewPosition[2] = -transformMatrix[14];
-            Module.HEAPF32.set(xrData.rightViewRotation, Module.XRSharedArrayOffset + 36); // rightViewRotation
-            Module.HEAPF32.set(xrData.rightViewPosition, Module.XRSharedArrayOffset + 43); // rightViewPosition
-          }
-        }
-    
-        this.getXRControllersData(frame, session.inputSources, session.refSpace, xrData);
-    
-        if (session.isAR && this.viewerHitTestSource) {
-          Module.HEAPF32[xrData.viewerHitTestPose.frameIndex] = xrData.frameNumber; // XRHitPoseData.frame
-          var viewerHitTestResults = frame.getHitTestResults(this.viewerHitTestSource);
-          if (viewerHitTestResults.length > 0) {
-            var hitTestPose = viewerHitTestResults[0].getPose(session.localRefSpace);
-            Module.HEAPF32[xrData.viewerHitTestPose.availableIndex] = 1; // XRHitPoseData.available
-            Module.HEAPF32[xrData.viewerHitTestPose.positionIndices[0]] = hitTestPose.transform.position.x; // XRHitPoseData.position[0]
-            var hitTestPoseBase = viewerHitTestResults[0].getPose(session.refSpace); // Ugly hack for y position on Samsung Internet
-            Module.HEAPF32[xrData.viewerHitTestPose.positionIndices[1]] = hitTestPose.transform.position.y + Math.abs(hitTestPose.transform.position.y - hitTestPoseBase.transform.position.y); // XRHitPoseData.position[1]
-            Module.HEAPF32[xrData.viewerHitTestPose.positionIndices[2]] = -hitTestPose.transform.position.z; // XRHitPoseData.position[2]
-            Module.HEAPF32[xrData.viewerHitTestPose.rotationIndices[0]] = -hitTestPose.transform.orientation.x; // XRHitPoseData.rotation[0]
-            Module.HEAPF32[xrData.viewerHitTestPose.rotationIndices[1]] = -hitTestPose.transform.orientation.y; // XRHitPoseData.rotation[1]
-            Module.HEAPF32[xrData.viewerHitTestPose.rotationIndices[2]] = hitTestPose.transform.orientation.z; // XRHitPoseData.rotation[2]
-            Module.HEAPF32[xrData.viewerHitTestPose.rotationIndices[3]] = hitTestPose.transform.orientation.w; // XRHitPoseData.rotation[3]
-          } else {
-            Module.HEAPF32[xrData.viewerHitTestPose.availableIndex] = 0; // XRHitPoseData.available
-          }
-        }
-    
-        if (xrData.controllerA.updatedProfiles == 1 || xrData.controllerB.updatedProfiles == 1)
-        {
-          var inputProfiles = {};
-          inputProfiles.controller1 = xrData.controllerA.profiles;
-          inputProfiles.controller2 = xrData.controllerB.profiles;
-          if (xrData.controllerA.updatedProfiles == 1)
-          {
-            xrData.controllerA.updatedProfiles = 2;
-          }
-          if (xrData.controllerB.updatedProfiles == 1)
-          {
-            xrData.controllerB.updatedProfiles = 2;
-          }
-          this.gameModule.WebXR.OnInputProfiles(JSON.stringify(inputProfiles));
-        }
-        
-        if (!this.didNotifyUnity)
-        {
-          var eyeCount = 1;
-          var leftRect = {
-            x:0,
-            y:0,
-            w:1,
-            h:1
-          }
-          var rightRect = {
-            x:0.5,
-            y:0,
-            w:0.5,
-            h:1
-          }
-          for (var i = 0; i < pose.views.length; i++) {
-            var view = pose.views[i];
-            var viewport = session.renderState.baseLayer.getViewport(view);
-            if (view.eye === 'left') {
-              if (viewport) {
-                leftRect.x = (viewport.x / glLayer.framebufferWidth) * (glLayer.framebufferWidth / this.canvas.width);
-                leftRect.y = (viewport.y / glLayer.framebufferHeight) * (glLayer.framebufferHeight / this.canvas.height);
-                leftRect.w = (viewport.width / glLayer.framebufferWidth) * (glLayer.framebufferWidth / this.canvas.width);
-                leftRect.h = (viewport.height / glLayer.framebufferHeight) * (glLayer.framebufferHeight / this.canvas.height);
-                Module.HEAPF32[Module.XRSharedArrayOffset + 46] = viewport.width;
-                Module.HEAPF32[Module.XRSharedArrayOffset + 47] = viewport.height;
-                Module.HEAPF32[Module.XRSharedArrayOffset + 48] = viewport.x;
-                Module.HEAPF32[Module.XRSharedArrayOffset + 49] = viewport.y;
-              }
-            } else if (view.eye === 'right' && viewport.width != 0 && viewport.height != 0 && viewport.x != 0) { // Ugly hack for iOS Mozilla WebXR Viewer
-              eyeCount = 2;
-              if (viewport) {
-                rightRect.x = (viewport.x / glLayer.framebufferWidth) * (glLayer.framebufferWidth / this.canvas.width);
-                rightRect.y = (viewport.y / glLayer.framebufferHeight) * (glLayer.framebufferHeight / this.canvas.height);
-                rightRect.w = (viewport.width / glLayer.framebufferWidth) * (glLayer.framebufferWidth / this.canvas.width);
-                rightRect.h = (viewport.height / glLayer.framebufferHeight) * (glLayer.framebufferHeight / this.canvas.height);
-                Module.HEAPF32[Module.XRSharedArrayOffset + 50] = viewport.width;
-                Module.HEAPF32[Module.XRSharedArrayOffset + 51] = viewport.height;
-                Module.HEAPF32[Module.XRSharedArrayOffset + 52] = viewport.x;
-                Module.HEAPF32[Module.XRSharedArrayOffset + 53] = viewport.y;
-              }
-            }
-          }
-          Module.HEAPF32[Module.XRSharedArrayOffset + 54] = eyeCount;
-          Module.HEAPF32[Module.XRSharedArrayOffset + 55] = session.isAR ? 1 : 0;
-          Module.HEAPF32[Module.XRSharedArrayOffset + 56] = glLayer.framebufferWidth;
-          Module.HEAPF32[Module.XRSharedArrayOffset + 57] = glLayer.framebufferHeight;
-          if (session.isAR)
-          {
-            this.gameModule.WebXR.OnStartAR(eyeCount, leftRect, rightRect);
-          } else {
-            this.gameModule.WebXR.OnStartVR(eyeCount, leftRect, rightRect);
-          }
-          this.gameModule.WebXR.OnVisibilityChange(session.visibilityState);
-          this.didNotifyUnity = true;
-        }
-        return this.didNotifyUnity;
-      }
-
-      function initWebXRManager () {
-        var xrManager = window.xrManager = new XRManager();
-        return xrManager;
-      }
-    
-      function init() {
-        if (typeof(navigator.xr) == 'undefined') {
-          var script = document.createElement('script');
-          script.src = 'https://cdn.jsdelivr.net/npm/webxr-polyfill@latest/build/webxr-polyfill.js';
-          document.getElementsByTagName('head')[0].appendChild(script);
-    
-          script.addEventListener('load', function () {
-            initWebXRManager();
-          });
-    
-          script.addEventListener('error', function (err) {
-            console.warn('Could not load the WebXR Polyfill script:', err);
-          });
-        }
-        else
-        {
-          initWebXRManager();
-        }
-      }
-
-      init();
-    })();
-
-}, 0);
-
-Module['WebXR'].GetBrowserObject = function () {
-  return Browser;
-}
-
-Module['WebXR'].GetJSEventsObject = function () {
-  return JSEvents;
-}
-
-Module['WebXR'].OnStartAR = function (views_count, left_rect, right_rect) {
-  Module.WebXR.isInXR = true;
-  Module.dynCall_viffffffff(Module.WebXR.onStartARPtr, views_count,
-                          left_rect.x, left_rect.y, left_rect.w, left_rect.h,
-                          right_rect.x, right_rect.y, right_rect.w, right_rect.h);
-}
-
-Module['WebXR'].OnStartVR = function (views_count, left_rect, right_rect) {
-  Module.WebXR.isInXR = true;
-  Module.dynCall_viffffffff(Module.WebXR.onStartVRPtr, views_count,
-                          left_rect.x, left_rect.y, left_rect.w, left_rect.h,
-                          right_rect.x, right_rect.y, right_rect.w, right_rect.h);
-}
-
-Module['WebXR'].OnVisibilityChange = function (visibility_state) {
-  var visibility_state_int = 0;
-  if (visibility_state == "visible-blurred") {
-    visibility_state_int = 1;
-  } else if (visibility_state == "hidden") {
-    visibility_state_int = 2;
-  }
-  Module.dynCall_vi(Module.WebXR.onVisibilityChangePtr, visibility_state_int);
-}
-
-Module['WebXR'].OnEndXR = function () {
-  Module.WebXR.isInXR = false;
-  Module.dynCall_v(Module.WebXR.onEndXRPtr);
-}
-
-Module['WebXR'].OnXRCapabilities = function (isARSupported, isVRSupported) {
-  Module.dynCall_vii(Module.WebXR.onXRCapabilitiesPtr, isARSupported, isVRSupported);
-}
-
-Module['WebXR'].OnInputProfiles = function (input_profiles) {
-  var strBufferSize = lengthBytesUTF8(input_profiles) + 1;
-  var strBuffer = _malloc(strBufferSize);
-  stringToUTF8(input_profiles, strBuffer, strBufferSize);
-  Module.dynCall_vi(Module.WebXR.onInputProfilesPtr, strBuffer);
-  _free(strBuffer);
-}
 
 // end include: C:/Program Files/Unity/Hub/Editor/6000.5.9f1/Editor/Data/PlaybackEngines/WebGLSupport/BuildTools/UserJsprePlaceholder.js
 // include: C:/Program Files/Unity/Hub/Editor/6000.5.9f1/Editor/Data/PlaybackEngines/WebGLSupport/BuildTools/prejs/AnimationFrameRate.js
@@ -2493,10 +1181,6 @@ var tempI64;
 
   
 
-  function _ControllerPulse(controller, intensity, duration) {
-      Module.WebXR.callHapticPulse({detail: {'controller' : controller, 'intensity' : intensity, 'duration': duration}});
-    }
-
   function _GetJSLoadTimeInfo(loadTimePtr) {
     loadTimePtr = (loadTimePtr >> 2);
     HEAPU32[loadTimePtr] = Module.pageStartupTime || 0;
@@ -2514,23 +1198,6 @@ var tempI64;
         HEAPF64[totalJSptr] = NaN;
         HEAPF64[usedJSptr] = NaN;
       }
-    }
-
-  function _InitControllersArray(byteOffset) {
-      Module.ControllersArrayOffset = byteOffset / 4;
-    }
-
-  function _InitHandsArray(byteOffset) {
-      Module.HandsArrayOffset = byteOffset / 4;
-    }
-
-  function _InitViewerHitTestPoseArray(byteOffset) {
-      Module.ViewerHitTestPoseArrayOffset = byteOffset / 4;
-    }
-
-  function _InitXRSharedArray(byteOffset) {
-      Module.XRSharedArrayOffset = byteOffset / 4;
-      Module.WebXR.onUnityLoaded({detail: {state: 'Ready', module: Module}});
     }
 
   var JS_Accelerometer = null;
@@ -6261,18 +4928,21 @@ var tempI64;
   	}
 
   
-  function _JS_SystemInfo_GetCanvasClientSize(domElementSelector, outWidth, outHeight) {
-      var selector = UTF8ToString(domElementSelector);
-      var canvas = (selector == '#canvas') ? Module['canvas'] : document.querySelector(selector);
-      if (Module.WebXR && Module.WebXR.isInXR)
-      {
-        HEAPF64[outWidth >> 3] = canvas ? canvas.width : 0;
-        HEAPF64[outHeight >> 3] = canvas ? canvas.height : 0;
-        return;
-      }
-      HEAPF64[outWidth >> 3] = canvas ? canvas.clientWidth : 0;
-      HEAPF64[outHeight >> 3] = canvas ? canvas.clientHeight : 0;
-    }
+  function _JS_SystemInfo_GetCanvasClientSize(domElementSelector, outWidth, outHeight)
+  	{
+  		var selector = UTF8ToString(domElementSelector);
+  		var canvas = (selector == '#canvas') ? Module['canvas'] : document.querySelector(selector);
+  		var w = 0, h = 0;
+  		if (canvas) {
+  			var size = canvas.getBoundingClientRect();
+  			w = size.width;
+  			h = size.height;
+  		}
+  		outWidth = (outWidth >> 3);
+  		outHeight = (outHeight >> 3);
+  		HEAPF64[outWidth] = w;
+  		HEAPF64[outHeight] = h;
+  	}
 
   
   function _JS_SystemInfo_GetDocumentURL(buffer, bufferSize)
@@ -6317,13 +4987,10 @@ var tempI64;
   		return lengthBytesUTF8(browser);
   	}
 
-  function _JS_SystemInfo_GetPreferredDevicePixelRatio() {
-      if (Module.WebXR && Module.WebXR.isInXR)
-      {
-        return 1;
-      }
-      return Module.devicePixelRatio || window.devicePixelRatio || 1;
-    }
+  function _JS_SystemInfo_GetPreferredDevicePixelRatio()
+  	{
+  		return Module.matchWebGLToCanvasSize == false ? 1 : Module.devicePixelRatio || window.devicePixelRatio || 1;
+  	}
 
   function _JS_SystemInfo_GetScreenSize(outWidth, outHeight)
   	{
@@ -6384,58 +5051,35 @@ var tempI64;
   		return activeWebCams[deviceId] && activeWebCams[deviceId].video.videoWidth;
   	}
 
-  
-  
-  var webcamLatestTextureId = 0;
-  var webcamBufferToTextureTable = {
-  };
-  
   function _JS_WebCamVideo_GrabFrame(deviceId, buffer, destWidth, destHeight) {
-      var videoElement;
-      if (typeof activeWebCams !== "undefined") {
-        var webcamDevice = activeWebCams[deviceId];
-        if (!webcamDevice)
-          return;
-        var timeNow = performance.now();
-        if (timeNow < webcamDevice.nextFrameAvailableTime) {
-          return;
-        }
-        webcamDevice.nextFrameAvailableTime += webcamDevice.frameLengthInMsecs;
-        if (webcamDevice.nextFrameAvailableTime < timeNow) {
-          webcamDevice.nextFrameAvailableTime = timeNow + webcamDevice.frameLengthInMsecs
-        }
-        videoElement = webcamDevice.video;
-      } else if (!typeof MediaDevices !== "undefined") {
-        if (!MediaDevices[deviceId].video) {
-          console.error("WebCam not initialized.");
-          return;
-        }
-        videoElement = MediaDevices[deviceId].video;
-      }
-      if (!webcamBufferToTextureTable[buffer]) {
-        if (!webcamLatestTextureId) {
-          return;
-        }
-        webcamBufferToTextureTable[buffer] = webcamLatestTextureId;
-        webcamLatestTextureId = 0
-      }
-      GLctx.bindTexture(GLctx.TEXTURE_2D, GL.textures[webcamBufferToTextureTable[buffer]]);
-      GLctx.pixelStorei(GLctx.UNPACK_FLIP_Y_WEBGL, true);
-      GLctx.texImage2D(GLctx.TEXTURE_2D, 0, GLctx.RGBA, GLctx.RGBA, GLctx.UNSIGNED_BYTE, videoElement);
-      GLctx.pixelStorei(GLctx.UNPACK_FLIP_Y_WEBGL, false);
-      GLctx.disableNextSubImage = true;
-      if (!GLctx.webcamtexSubImage2D) {
-        GLctx.webcamtexSubImage2D = GLctx.texSubImage2D;
-        GLctx.texSubImage2D = function() {
-          if (this.disableNextSubImage) {
-            this.disableNextSubImage = false;
-            return;
-          }
-          this.webcamtexSubImage2D.apply(this, arguments);
-        }
-      }
-      return 1;
-    }
+  		var webcam = activeWebCams[deviceId];
+  		if (!webcam) return;
+  		// Do not sample a new frame if there cannot be a new video frame available for us. (we would
+  		// just be capturing the same pixels again, wasting performance)
+  		var timeNow = performance.now();
+  		if (timeNow < webcam.nextFrameAvailableTime) {
+  			return;
+  		}
+  		// Calculate when the next video frame will be available.
+  		webcam.nextFrameAvailableTime += webcam.frameLengthInMsecs;
+  		// We have lost a lot of time and missed frames? Then reset the calculation for the next frame
+  		// availability based on present time.
+  		if (webcam.nextFrameAvailableTime < timeNow) {
+  			webcam.nextFrameAvailableTime = timeNow + webcam.frameLengthInMsecs;
+  		}
+  		var canvas = webcam.canvas;
+  		if (canvas.width != destWidth || canvas.height != destHeight || !webcam.context2d) {
+  			canvas.width = destWidth;
+  			canvas.height = destHeight;
+  			// Chrome and Firefox bug? After resizing the canvas, the 2D context
+  			// needs to be reacquired or the resize does not apply.
+  			webcam.context2d = canvas.getContext('2d');
+  		}
+  		var context = webcam.context2d;
+  		context.drawImage(webcam.video, 0, 0, webcam.video.videoWidth, webcam.video.videoHeight, 0, 0, destWidth, destHeight);
+  		HEAPU8.set(context.getImageData(0, 0, destWidth, destHeight).data, buffer);
+  		return 1; // Managed to capture a frame
+  	}
 
   function _JS_WebGPU_SetCommandEncoder(encoder)
       {
@@ -6765,26 +5409,6 @@ var tempI64;
           requestOptions.timeout = timeout;
   	}
 
-  function _PreRenderSpectatorCamera() {
-      Module.WebXR.startRenderSpectatorCamera();
-    }
-
-  function _SetWebXREvents(onStartARPtr,
-        onStartVRPtr, onVisibilityChangePtr, onEndXRPtr,
-        onXRCapabilitiesPtr, onInputProfilesPtr) {
-      Module.WebXR.onStartARPtr = onStartARPtr;
-      Module.WebXR.onStartVRPtr = onStartVRPtr;
-      Module.WebXR.onVisibilityChangePtr = onVisibilityChangePtr;
-      Module.WebXR.onEndXRPtr = onEndXRPtr;
-      Module.WebXR.onXRCapabilitiesPtr = onXRCapabilitiesPtr;
-      Module.WebXR.onInputProfilesPtr = onInputProfilesPtr;
-    }
-
-  function _SetWebXRSettings(strJson) {
-      Module.WebXR.Settings = JSON.parse(UTF8ToString(strJson));
-      console.log(Module.WebXR.Settings);
-    }
-
   var webSocketInstances = [];
   function _SocketClose(socketInstance)
   {
@@ -6868,22 +5492,6 @@ var tempI64;
       var socket = webSocketInstances[socketInstance];
       return socket.socket.readyState;
   }
-
-  function _ToggleAR() {
-      Module.WebXR.toggleAR();
-    }
-
-  function _ToggleVR() {
-      Module.WebXR.toggleVR();
-    }
-
-  function _ToggleViewerHitTest() {
-      Module.WebXR.toggleHitTest();
-    }
-
-  function _WebXRGetViewsDataArray() {
-      return Module.XRSharedArrayOffset * 4;
-    }
 
   var ___assert_fail = (condition, filename, line, func) =>
       abort(`Assertion failed: ${UTF8ToString(condition)}, at: ` + [filename ? UTF8ToString(filename) : 'unknown filename', line, func ? UTF8ToString(func) : 'unknown function']);
@@ -14594,15 +13202,8 @@ var tempI64;
   var _emscripten_glCheckFramebufferStatus = (x0) => GLctx.checkFramebufferStatus(x0);
   var _glCheckFramebufferStatus = _emscripten_glCheckFramebufferStatus;
 
-  var colorMaskValue = [true,true,true,true];
-  function _glClear(mask) {
-      if (mask == 0x00004000 && GLctx.dontClearAlphaOnly) {
-        if (!colorMaskValue[0] && !colorMaskValue[1] && !colorMaskValue[2] && colorMaskValue[3])
-          // We are trying to clear alpha only -- skip.
-          return;
-      }
-      GLctx.clear(mask);
-    }
+  var _emscripten_glClear = (x0) => GLctx.clear(x0);
+  var _glClear = _emscripten_glClear;
 
   var _emscripten_glClearBufferfi = (x0, x1, x2, x3) => GLctx.clearBufferfi(x0, x1, x2, x3);
   var _glClearBufferfi = _emscripten_glClearBufferfi;
@@ -14645,13 +13246,10 @@ var tempI64;
     };
   var _glClientWaitSync = _emscripten_glClientWaitSync;
 
-  function _glColorMask(red, green, blue, alpha) {
-      colorMaskValue[0] = !!red;
-      colorMaskValue[1] = !!green;
-      colorMaskValue[2] = !!blue;
-      colorMaskValue[3] = !!alpha;
-      GLctx.colorMask(colorMaskValue[0], colorMaskValue[1], colorMaskValue[2], colorMaskValue[3]);
-    }
+  var _emscripten_glColorMask = (red, green, blue, alpha) => {
+      GLctx.colorMask(!!red, !!green, !!blue, !!alpha);
+    };
+  var _glColorMask = _emscripten_glColorMask;
 
   var _emscripten_glCompileShader = (shader) => {
       GLctx.compileShader(GL.shaders[shader]);
@@ -19275,10 +17873,7 @@ missingLibrarySymbols.forEach(missingLibrarySymbol)
   'webgpu_buildID',
   'wr',
   'jsWebRequestGetResponseHeaderString',
-  'colorMaskValue',
   'webSocketInstances',
-  'webcamBufferToTextureTable',
-  'webcamLatestTextureId',
   'IDBFS',
 ];
 unexportedSymbols.forEach(unexportedRuntimeSymbol);
@@ -19371,55 +17966,58 @@ var dynCall_jii = makeInvalidEarlyAccess('dynCall_jii');
 var dynCall_viiiiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiii');
 var dynCall_j = makeInvalidEarlyAccess('dynCall_j');
 var dynCall_ji = makeInvalidEarlyAccess('dynCall_ji');
-var dynCall_iiiijii = makeInvalidEarlyAccess('dynCall_iiiijii');
+var dynCall_iiiifii = makeInvalidEarlyAccess('dynCall_iiiifii');
 var dynCall_iiiidii = makeInvalidEarlyAccess('dynCall_iiiidii');
-var dynCall_vifi = makeInvalidEarlyAccess('dynCall_vifi');
-var dynCall_viifi = makeInvalidEarlyAccess('dynCall_viifi');
 var dynCall_vidi = makeInvalidEarlyAccess('dynCall_vidi');
 var dynCall_viidi = makeInvalidEarlyAccess('dynCall_viidi');
 var dynCall_iji = makeInvalidEarlyAccess('dynCall_iji');
+var dynCall_vifi = makeInvalidEarlyAccess('dynCall_vifi');
+var dynCall_viifi = makeInvalidEarlyAccess('dynCall_viifi');
+var dynCall_viiffi = makeInvalidEarlyAccess('dynCall_viiffi');
 var dynCall_iiifii = makeInvalidEarlyAccess('dynCall_iiifii');
-var dynCall_iiiiiiiiiji = makeInvalidEarlyAccess('dynCall_iiiiiiiiiji');
-var dynCall_vji = makeInvalidEarlyAccess('dynCall_vji');
-var dynCall_jiii = makeInvalidEarlyAccess('dynCall_jiii');
+var dynCall_viiiifii = makeInvalidEarlyAccess('dynCall_viiiifii');
+var dynCall_iiffi = makeInvalidEarlyAccess('dynCall_iiffi');
+var dynCall_fiiii = makeInvalidEarlyAccess('dynCall_fiiii');
+var dynCall_iiidii = makeInvalidEarlyAccess('dynCall_iiidii');
 var dynCall_viijjii = makeInvalidEarlyAccess('dynCall_viijjii');
 var dynCall_viji = makeInvalidEarlyAccess('dynCall_viji');
 var dynCall_viiji = makeInvalidEarlyAccess('dynCall_viiji');
 var dynCall_jjiiiiiiiiii = makeInvalidEarlyAccess('dynCall_jjiiiiiiiiii');
 var dynCall_fi = makeInvalidEarlyAccess('dynCall_fi');
-var dynCall_iiffi = makeInvalidEarlyAccess('dynCall_iiffi');
-var dynCall_fiiii = makeInvalidEarlyAccess('dynCall_fiiii');
-var dynCall_iiidii = makeInvalidEarlyAccess('dynCall_iiidii');
+var dynCall_jiii = makeInvalidEarlyAccess('dynCall_jiii');
+var dynCall_iiiiijiii = makeInvalidEarlyAccess('dynCall_iiiiijiii');
 var dynCall_iiji = makeInvalidEarlyAccess('dynCall_iiji');
 var dynCall_jjji = makeInvalidEarlyAccess('dynCall_jjji');
-var dynCall_iiiiiiiiii = makeInvalidEarlyAccess('dynCall_iiiiiiiiii');
+var dynCall_iiifiiiiiii = makeInvalidEarlyAccess('dynCall_iiifiiiiiii');
+var dynCall_fffi = makeInvalidEarlyAccess('dynCall_fffi');
 var dynCall_viiififiii = makeInvalidEarlyAccess('dynCall_viiififiii');
 var dynCall_fiiffi = makeInvalidEarlyAccess('dynCall_fiiffi');
 var dynCall_viififiiii = makeInvalidEarlyAccess('dynCall_viififiiii');
 var dynCall_vififiiii = makeInvalidEarlyAccess('dynCall_vififiiii');
 var dynCall_fiffi = makeInvalidEarlyAccess('dynCall_fiffi');
-var dynCall_iiifiiiiiii = makeInvalidEarlyAccess('dynCall_iiifiiiiiii');
-var dynCall_iiiiijiii = makeInvalidEarlyAccess('dynCall_iiiiijiii');
-var dynCall_viiiiiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiiii');
-var dynCall_jijii = makeInvalidEarlyAccess('dynCall_jijii');
-var dynCall_vfiii = makeInvalidEarlyAccess('dynCall_vfiii');
-var dynCall_viiidi = makeInvalidEarlyAccess('dynCall_viiidi');
+var dynCall_iiiiiiiiii = makeInvalidEarlyAccess('dynCall_iiiiiiiiii');
+var dynCall_fii = makeInvalidEarlyAccess('dynCall_fii');
+var dynCall_viffffffi = makeInvalidEarlyAccess('dynCall_viffffffi');
+var dynCall_vffi = makeInvalidEarlyAccess('dynCall_vffi');
+var dynCall_viffi = makeInvalidEarlyAccess('dynCall_viffi');
+var dynCall_vfffi = makeInvalidEarlyAccess('dynCall_vfffi');
 var dynCall_viiiifi = makeInvalidEarlyAccess('dynCall_viiiifi');
-var dynCall_iiiifii = makeInvalidEarlyAccess('dynCall_iiiifii');
-var dynCall_viiiifii = makeInvalidEarlyAccess('dynCall_viiiifii');
-var dynCall_viiffi = makeInvalidEarlyAccess('dynCall_viiffi');
-var dynCall_iijiii = makeInvalidEarlyAccess('dynCall_iijiii');
-var dynCall_vijii = makeInvalidEarlyAccess('dynCall_vijii');
+var dynCall_iiiiiiiiiji = makeInvalidEarlyAccess('dynCall_iiiiiiiiiji');
+var dynCall_vji = makeInvalidEarlyAccess('dynCall_vji');
+var dynCall_viiiiiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiiii');
+var dynCall_viiidi = makeInvalidEarlyAccess('dynCall_viiidi');
 var dynCall_iifi = makeInvalidEarlyAccess('dynCall_iifi');
 var dynCall_fiiiii = makeInvalidEarlyAccess('dynCall_fiiiii');
 var dynCall_iiifi = makeInvalidEarlyAccess('dynCall_iiifi');
 var dynCall_vifii = makeInvalidEarlyAccess('dynCall_vifii');
-var dynCall_viiiidi = makeInvalidEarlyAccess('dynCall_viiiidi');
-var dynCall_iiiiiiidii = makeInvalidEarlyAccess('dynCall_iiiiiiidii');
-var dynCall_viiidiii = makeInvalidEarlyAccess('dynCall_viiidiii');
+var dynCall_iijiii = makeInvalidEarlyAccess('dynCall_iijiii');
+var dynCall_vijii = makeInvalidEarlyAccess('dynCall_vijii');
+var dynCall_jijii = makeInvalidEarlyAccess('dynCall_jijii');
+var dynCall_vfiii = makeInvalidEarlyAccess('dynCall_vfiii');
+var dynCall_di = makeInvalidEarlyAccess('dynCall_di');
 var dynCall_dii = makeInvalidEarlyAccess('dynCall_dii');
-var dynCall_iiiiidii = makeInvalidEarlyAccess('dynCall_iiiiidii');
-var dynCall_viiiiidi = makeInvalidEarlyAccess('dynCall_viiiiidi');
+var dynCall_iiiffi = makeInvalidEarlyAccess('dynCall_iiiffi');
+var dynCall_iiiifi = makeInvalidEarlyAccess('dynCall_iiiifi');
 var dynCall_ijji = makeInvalidEarlyAccess('dynCall_ijji');
 var dynCall_viiiiiiiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiiiiii');
 var dynCall_iiijii = makeInvalidEarlyAccess('dynCall_iiijii');
@@ -19429,122 +18027,25 @@ var dynCall_iijiiiiii = makeInvalidEarlyAccess('dynCall_iijiiiiii');
 var dynCall_iijjiiiiii = makeInvalidEarlyAccess('dynCall_iijjiiiiii');
 var dynCall_iiiijjii = makeInvalidEarlyAccess('dynCall_iiiijjii');
 var dynCall_iijii = makeInvalidEarlyAccess('dynCall_iijii');
-var dynCall_viffi = makeInvalidEarlyAccess('dynCall_viffi');
-var dynCall_fii = makeInvalidEarlyAccess('dynCall_fii');
-var dynCall_viffffffi = makeInvalidEarlyAccess('dynCall_viffffffi');
-var dynCall_vffi = makeInvalidEarlyAccess('dynCall_vffi');
-var dynCall_vfffi = makeInvalidEarlyAccess('dynCall_vfffi');
-var dynCall_fffi = makeInvalidEarlyAccess('dynCall_fffi');
+var dynCall_viiiidi = makeInvalidEarlyAccess('dynCall_viiiidi');
+var dynCall_iiiiiiidii = makeInvalidEarlyAccess('dynCall_iiiiiiidii');
+var dynCall_viiidiii = makeInvalidEarlyAccess('dynCall_viiidiii');
+var dynCall_iiiiidii = makeInvalidEarlyAccess('dynCall_iiiiidii');
+var dynCall_viiiiidi = makeInvalidEarlyAccess('dynCall_viiiiidi');
 var dynCall_viidiji = makeInvalidEarlyAccess('dynCall_viidiji');
 var dynCall_viidjii = makeInvalidEarlyAccess('dynCall_viidjii');
-var dynCall_di = makeInvalidEarlyAccess('dynCall_di');
-var dynCall_iiiffi = makeInvalidEarlyAccess('dynCall_iiiffi');
-var dynCall_iiiifi = makeInvalidEarlyAccess('dynCall_iiiifi');
-var dynCall_iidi = makeInvalidEarlyAccess('dynCall_iidi');
-var dynCall_fifi = makeInvalidEarlyAccess('dynCall_fifi');
-var dynCall_iiiijiii = makeInvalidEarlyAccess('dynCall_iiiijiii');
-var dynCall_iiiij = makeInvalidEarlyAccess('dynCall_iiiij');
-var dynCall_vif = makeInvalidEarlyAccess('dynCall_vif');
-var dynCall_viif = makeInvalidEarlyAccess('dynCall_viif');
-var dynCall_viij = makeInvalidEarlyAccess('dynCall_viij');
-var dynCall_fff = makeInvalidEarlyAccess('dynCall_fff');
-var dynCall_ijj = makeInvalidEarlyAccess('dynCall_ijj');
-var dynCall_vjji = makeInvalidEarlyAccess('dynCall_vjji');
-var dynCall_vj = makeInvalidEarlyAccess('dynCall_vj');
-var dynCall_viffff = makeInvalidEarlyAccess('dynCall_viffff');
-var dynCall_jiiji = makeInvalidEarlyAccess('dynCall_jiiji');
-var dynCall_vij = makeInvalidEarlyAccess('dynCall_vij');
-var dynCall_jij = makeInvalidEarlyAccess('dynCall_jij');
-var dynCall_iiijj = makeInvalidEarlyAccess('dynCall_iiijj');
-var dynCall_vid = makeInvalidEarlyAccess('dynCall_vid');
-var dynCall_viiiiif = makeInvalidEarlyAccess('dynCall_viiiiif');
-var dynCall_viiiif = makeInvalidEarlyAccess('dynCall_viiiif');
-var dynCall_viiiiiif = makeInvalidEarlyAccess('dynCall_viiiiiif');
-var dynCall_iiif = makeInvalidEarlyAccess('dynCall_iiif');
-var dynCall_iidii = makeInvalidEarlyAccess('dynCall_iidii');
-var dynCall_fif = makeInvalidEarlyAccess('dynCall_fif');
-var dynCall_iiiifiii = makeInvalidEarlyAccess('dynCall_iiiifiii');
-var dynCall_iiijji = makeInvalidEarlyAccess('dynCall_iiijji');
-var dynCall_ijjiiiii = makeInvalidEarlyAccess('dynCall_ijjiiiii');
-var dynCall_ijiiiii = makeInvalidEarlyAccess('dynCall_ijiiiii');
-var dynCall_jjii = makeInvalidEarlyAccess('dynCall_jjii');
-var dynCall_ijiii = makeInvalidEarlyAccess('dynCall_ijiii');
-var dynCall_vijiii = makeInvalidEarlyAccess('dynCall_vijiii');
-var dynCall_vf = makeInvalidEarlyAccess('dynCall_vf');
-var dynCall_vffff = makeInvalidEarlyAccess('dynCall_vffff');
-var dynCall_vff = makeInvalidEarlyAccess('dynCall_vff');
-var dynCall_iiij = makeInvalidEarlyAccess('dynCall_iiij');
-var dynCall_viiifi = makeInvalidEarlyAccess('dynCall_viiifi');
-var dynCall_viiiiifi = makeInvalidEarlyAccess('dynCall_viiiiifi');
-var dynCall_viiiiiji = makeInvalidEarlyAccess('dynCall_viiiiiji');
-var dynCall_iiijiiiiiiiiii = makeInvalidEarlyAccess('dynCall_iiijiiiiiiiiii');
-var dynCall_viiff = makeInvalidEarlyAccess('dynCall_viiff');
-var dynCall_viiiiiiiiiiiiiiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiiiiiiiiiiiii');
-var dynCall_vifff = makeInvalidEarlyAccess('dynCall_vifff');
-var dynCall_viifff = makeInvalidEarlyAccess('dynCall_viifff');
-var dynCall_viff = makeInvalidEarlyAccess('dynCall_viff');
-var dynCall_viijjji = makeInvalidEarlyAccess('dynCall_viijjji');
-var dynCall_iiiiiifffiiifiii = makeInvalidEarlyAccess('dynCall_iiiiiifffiiifiii');
-var dynCall_viiiffi = makeInvalidEarlyAccess('dynCall_viiiffi');
-var dynCall_viiiffffi = makeInvalidEarlyAccess('dynCall_viiiffffi');
-var dynCall_viiiffffffi = makeInvalidEarlyAccess('dynCall_viiiffffffi');
-var dynCall_viiffffffi = makeInvalidEarlyAccess('dynCall_viiffffffi');
-var dynCall_viiffffi = makeInvalidEarlyAccess('dynCall_viiffffi');
-var dynCall_iiiiiiifii = makeInvalidEarlyAccess('dynCall_iiiiiiifii');
-var dynCall_iijjiii = makeInvalidEarlyAccess('dynCall_iijjiii');
-var dynCall_vijjjii = makeInvalidEarlyAccess('dynCall_vijjjii');
-var dynCall_viid = makeInvalidEarlyAccess('dynCall_viid');
-var dynCall_viidii = makeInvalidEarlyAccess('dynCall_viidii');
-var dynCall_viiif = makeInvalidEarlyAccess('dynCall_viiif');
-var dynCall_ffjfj = makeInvalidEarlyAccess('dynCall_ffjfj');
-var dynCall_viifii = makeInvalidEarlyAccess('dynCall_viifii');
-var dynCall_viiifii = makeInvalidEarlyAccess('dynCall_viiifii');
-var dynCall_fiiiif = makeInvalidEarlyAccess('dynCall_fiiiif');
-var dynCall_iiiiiifff = makeInvalidEarlyAccess('dynCall_iiiiiifff');
-var dynCall_iiiiiifiif = makeInvalidEarlyAccess('dynCall_iiiiiifiif');
-var dynCall_iiiiifiii = makeInvalidEarlyAccess('dynCall_iiiiifiii');
-var dynCall_iiiiiifiii = makeInvalidEarlyAccess('dynCall_iiiiiifiii');
-var dynCall_iiiiiiifiif = makeInvalidEarlyAccess('dynCall_iiiiiiifiif');
-var dynCall_fiff = makeInvalidEarlyAccess('dynCall_fiff');
-var dynCall_fiiiiiifiifif = makeInvalidEarlyAccess('dynCall_fiiiiiifiifif');
-var dynCall_fiiiiiifiiiif = makeInvalidEarlyAccess('dynCall_fiiiiiifiiiif');
-var dynCall_vifiiii = makeInvalidEarlyAccess('dynCall_vifiiii');
-var dynCall_iifiiiijii = makeInvalidEarlyAccess('dynCall_iifiiiijii');
-var dynCall_vifif = makeInvalidEarlyAccess('dynCall_vifif');
-var dynCall_vifijii = makeInvalidEarlyAccess('dynCall_vifijii');
-var dynCall_iiiifffiii = makeInvalidEarlyAccess('dynCall_iiiifffiii');
-var dynCall_iiiifffffi = makeInvalidEarlyAccess('dynCall_iiiifffffi');
-var dynCall_viffiiiif = makeInvalidEarlyAccess('dynCall_viffiiiif');
-var dynCall_viffiifffffiii = makeInvalidEarlyAccess('dynCall_viffiifffffiii');
-var dynCall_viffffiifffiiiiif = makeInvalidEarlyAccess('dynCall_viffffiifffiiiiif');
-var dynCall_iiiifffffii = makeInvalidEarlyAccess('dynCall_iiiifffffii');
-var dynCall_viiiiiiiiiiifii = makeInvalidEarlyAccess('dynCall_viiiiiiiiiiifii');
-var dynCall_iiiifiiiii = makeInvalidEarlyAccess('dynCall_iiiifiiiii');
-var dynCall_iiiiifiiiiif = makeInvalidEarlyAccess('dynCall_iiiiifiiiiif');
-var dynCall_viifffi = makeInvalidEarlyAccess('dynCall_viifffi');
-var dynCall_viiifiiiii = makeInvalidEarlyAccess('dynCall_viiifiiiii');
-var dynCall_viiiifiiiiif = makeInvalidEarlyAccess('dynCall_viiiifiiiiif');
-var dynCall_iifff = makeInvalidEarlyAccess('dynCall_iifff');
-var dynCall_viijijj = makeInvalidEarlyAccess('dynCall_viijijj');
-var dynCall_viijj = makeInvalidEarlyAccess('dynCall_viijj');
-var dynCall_viiiij = makeInvalidEarlyAccess('dynCall_viiiij');
-var dynCall_viffffffffffffiiii = makeInvalidEarlyAccess('dynCall_viffffffffffffiiii');
-var dynCall_viiiffii = makeInvalidEarlyAccess('dynCall_viiiffii');
-var dynCall_iif = makeInvalidEarlyAccess('dynCall_iif');
-var dynCall_viiidd = makeInvalidEarlyAccess('dynCall_viiidd');
-var dynCall_iiiiiff = makeInvalidEarlyAccess('dynCall_iiiiiff');
-var dynCall_vd = makeInvalidEarlyAccess('dynCall_vd');
-var dynCall_iiiji = makeInvalidEarlyAccess('dynCall_iiiji');
-var dynCall_vjii = makeInvalidEarlyAccess('dynCall_vjii');
-var dynCall_vjiiiiiii = makeInvalidEarlyAccess('dynCall_vjiiiiiii');
-var dynCall_ij = makeInvalidEarlyAccess('dynCall_ij');
-var dynCall_viiffffffffi = makeInvalidEarlyAccess('dynCall_viiffffffffi');
 var dynCall_iiddi = makeInvalidEarlyAccess('dynCall_iiddi');
 var dynCall_iijji = makeInvalidEarlyAccess('dynCall_iijji');
+var dynCall_iiiijii = makeInvalidEarlyAccess('dynCall_iiiijii');
+var dynCall_iidi = makeInvalidEarlyAccess('dynCall_iidi');
+var dynCall_fifi = makeInvalidEarlyAccess('dynCall_fifi');
+var dynCall_vijiii = makeInvalidEarlyAccess('dynCall_vijiii');
 var dynCall_vjjjiiii = makeInvalidEarlyAccess('dynCall_vjjjiiii');
 var dynCall_vjiiiii = makeInvalidEarlyAccess('dynCall_vjiiiii');
 var dynCall_jiiiii = makeInvalidEarlyAccess('dynCall_jiiiii');
 var dynCall_diiiii = makeInvalidEarlyAccess('dynCall_diiiii');
+var dynCall_viifii = makeInvalidEarlyAccess('dynCall_viifii');
+var dynCall_viidii = makeInvalidEarlyAccess('dynCall_viidii');
 var dynCall_ifi = makeInvalidEarlyAccess('dynCall_ifi');
 var dynCall_idi = makeInvalidEarlyAccess('dynCall_idi');
 var dynCall_vfi = makeInvalidEarlyAccess('dynCall_vfi');
@@ -19555,6 +18056,9 @@ var dynCall_ffi = makeInvalidEarlyAccess('dynCall_ffi');
 var dynCall_ffffi = makeInvalidEarlyAccess('dynCall_ffffi');
 var dynCall_fifffi = makeInvalidEarlyAccess('dynCall_fifffi');
 var dynCall_fiffffi = makeInvalidEarlyAccess('dynCall_fiffffi');
+var dynCall_viiiiifi = makeInvalidEarlyAccess('dynCall_viiiiifi');
+var dynCall_viiifi = makeInvalidEarlyAccess('dynCall_viiifi');
+var dynCall_iiiji = makeInvalidEarlyAccess('dynCall_iiiji');
 var dynCall_viiiiiiiiiiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiiiiiiiii');
 var dynCall_iiiiji = makeInvalidEarlyAccess('dynCall_iiiiji');
 var dynCall_iiiiiji = makeInvalidEarlyAccess('dynCall_iiiiiji');
@@ -19562,18 +18066,26 @@ var dynCall_viiijii = makeInvalidEarlyAccess('dynCall_viiijii');
 var dynCall_viiiji = makeInvalidEarlyAccess('dynCall_viiiji');
 var dynCall_viiiiji = makeInvalidEarlyAccess('dynCall_viiiiji');
 var dynCall_ijjiiii = makeInvalidEarlyAccess('dynCall_ijjiiii');
+var dynCall_iiijji = makeInvalidEarlyAccess('dynCall_iiijji');
+var dynCall_viifffi = makeInvalidEarlyAccess('dynCall_viifffi');
+var dynCall_jjii = makeInvalidEarlyAccess('dynCall_jjii');
 var dynCall_jji = makeInvalidEarlyAccess('dynCall_jji');
 var dynCall_fji = makeInvalidEarlyAccess('dynCall_fji');
 var dynCall_dji = makeInvalidEarlyAccess('dynCall_dji');
 var dynCall_ijjiii = makeInvalidEarlyAccess('dynCall_ijjiii');
 var dynCall_ijiiii = makeInvalidEarlyAccess('dynCall_ijiiii');
+var dynCall_ijiiiii = makeInvalidEarlyAccess('dynCall_ijiiiii');
+var dynCall_ijiii = makeInvalidEarlyAccess('dynCall_ijiii');
 var dynCall_iiiifiiiiii = makeInvalidEarlyAccess('dynCall_iiiifiiiiii');
+var dynCall_iiiifiiiii = makeInvalidEarlyAccess('dynCall_iiiifiiiii');
 var dynCall_iiiifiiii = makeInvalidEarlyAccess('dynCall_iiiifiiii');
+var dynCall_iiiifiii = makeInvalidEarlyAccess('dynCall_iiiifiii');
 var dynCall_vijji = makeInvalidEarlyAccess('dynCall_vijji');
 var dynCall_viffffi = makeInvalidEarlyAccess('dynCall_viffffi');
 var dynCall_vifffi = makeInvalidEarlyAccess('dynCall_vifffi');
 var dynCall_vffffi = makeInvalidEarlyAccess('dynCall_vffffi');
 var dynCall_viiiiffi = makeInvalidEarlyAccess('dynCall_viiiiffi');
+var dynCall_viiiffii = makeInvalidEarlyAccess('dynCall_viiiffii');
 var dynCall_iffi = makeInvalidEarlyAccess('dynCall_iffi');
 var dynCall_fffifffi = makeInvalidEarlyAccess('dynCall_fffifffi');
 var dynCall_fdi = makeInvalidEarlyAccess('dynCall_fdi');
@@ -19581,6 +18093,7 @@ var dynCall_vfii = makeInvalidEarlyAccess('dynCall_vfii');
 var dynCall_ddddi = makeInvalidEarlyAccess('dynCall_ddddi');
 var dynCall_vjiiii = makeInvalidEarlyAccess('dynCall_vjiiii');
 var dynCall_vijjii = makeInvalidEarlyAccess('dynCall_vijjii');
+var dynCall_vjji = makeInvalidEarlyAccess('dynCall_vjji');
 var dynCall_viiiiiiiijijiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiiijijiiiii');
 var dynCall_fifffiii = makeInvalidEarlyAccess('dynCall_fifffiii');
 var dynCall_fiffffiiiiii = makeInvalidEarlyAccess('dynCall_fiffffiiiiii');
@@ -19593,6 +18106,7 @@ var dynCall_viffffiii = makeInvalidEarlyAccess('dynCall_viffffiii');
 var dynCall_viiffffiiiiii = makeInvalidEarlyAccess('dynCall_viiffffiiiiii');
 var dynCall_vijiiii = makeInvalidEarlyAccess('dynCall_vijiiii');
 var dynCall_viiiifiii = makeInvalidEarlyAccess('dynCall_viiiifiii');
+var dynCall_viiifii = makeInvalidEarlyAccess('dynCall_viiifii');
 var dynCall_iiifiii = makeInvalidEarlyAccess('dynCall_iiifiii');
 var dynCall_viiifiii = makeInvalidEarlyAccess('dynCall_viiifiii');
 var dynCall_viiifiiii = makeInvalidEarlyAccess('dynCall_viiifiiii');
@@ -19614,6 +18128,7 @@ var dynCall_iifiii = makeInvalidEarlyAccess('dynCall_iifiii');
 var dynCall_iifiifiii = makeInvalidEarlyAccess('dynCall_iifiifiii');
 var dynCall_iiffiii = makeInvalidEarlyAccess('dynCall_iiffiii');
 var dynCall_viifiiii = makeInvalidEarlyAccess('dynCall_viifiiii');
+var dynCall_iiiiifiii = makeInvalidEarlyAccess('dynCall_iiiiifiii');
 var dynCall_iiifiiii = makeInvalidEarlyAccess('dynCall_iiifiiii');
 var dynCall_iiififiiii = makeInvalidEarlyAccess('dynCall_iiififiiii');
 var dynCall_iiifiifiii = makeInvalidEarlyAccess('dynCall_iiifiifiii');
@@ -19646,6 +18161,7 @@ var dynCall_vffifi = makeInvalidEarlyAccess('dynCall_vffifi');
 var dynCall_viiififii = makeInvalidEarlyAccess('dynCall_viiififii');
 var dynCall_viiifififi = makeInvalidEarlyAccess('dynCall_viiifififi');
 var dynCall_ijii = makeInvalidEarlyAccess('dynCall_ijii');
+var dynCall_vjii = makeInvalidEarlyAccess('dynCall_vjii');
 var dynCall_iijjjiii = makeInvalidEarlyAccess('dynCall_iijjjiii');
 var dynCall_viiiiiffi = makeInvalidEarlyAccess('dynCall_viiiiiffi');
 var dynCall_viiiiiiiiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiiiiiii');
@@ -19653,6 +18169,7 @@ var dynCall_viiiiiiifiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiifiiiii');
 var dynCall_viiffii = makeInvalidEarlyAccess('dynCall_viiffii');
 var dynCall_fifii = makeInvalidEarlyAccess('dynCall_fifii');
 var dynCall_vifffii = makeInvalidEarlyAccess('dynCall_vifffii');
+var dynCall_viiiffi = makeInvalidEarlyAccess('dynCall_viiiffi');
 var dynCall_viiifffi = makeInvalidEarlyAccess('dynCall_viiifffi');
 var dynCall_fiifii = makeInvalidEarlyAccess('dynCall_fiifii');
 var dynCall_iifffi = makeInvalidEarlyAccess('dynCall_iifffi');
@@ -19660,6 +18177,7 @@ var dynCall_viiiidii = makeInvalidEarlyAccess('dynCall_viiiidii');
 var dynCall_vidiiiii = makeInvalidEarlyAccess('dynCall_vidiiiii');
 var dynCall_diiii = makeInvalidEarlyAccess('dynCall_diiii');
 var dynCall_viiidjii = makeInvalidEarlyAccess('dynCall_viiidjii');
+var dynCall_iidii = makeInvalidEarlyAccess('dynCall_iidii');
 var dynCall_viijijji = makeInvalidEarlyAccess('dynCall_viijijji');
 var dynCall_vijijji = makeInvalidEarlyAccess('dynCall_vijijji');
 var dynCall_vidii = makeInvalidEarlyAccess('dynCall_vidii');
@@ -19667,8 +18185,12 @@ var dynCall_iddi = makeInvalidEarlyAccess('dynCall_iddi');
 var dynCall_ifiii = makeInvalidEarlyAccess('dynCall_ifiii');
 var dynCall_vifdi = makeInvalidEarlyAccess('dynCall_vifdi');
 var dynCall_viijiii = makeInvalidEarlyAccess('dynCall_viijiii');
+var dynCall_viiffffi = makeInvalidEarlyAccess('dynCall_viiffffi');
 var dynCall_viifffffi = makeInvalidEarlyAccess('dynCall_viifffffi');
+var dynCall_viiffffffi = makeInvalidEarlyAccess('dynCall_viiffffffi');
 var dynCall_viifffffffi = makeInvalidEarlyAccess('dynCall_viifffffffi');
+var dynCall_viiffffffffi = makeInvalidEarlyAccess('dynCall_viiffffffffi');
+var dynCall_vifiiii = makeInvalidEarlyAccess('dynCall_vifiiii');
 var dynCall_vidiii = makeInvalidEarlyAccess('dynCall_vidiii');
 var dynCall_viifffffffiii = makeInvalidEarlyAccess('dynCall_viifffffffiii');
 var dynCall_viiiiffffii = makeInvalidEarlyAccess('dynCall_viiiiffffii');
@@ -19677,10 +18199,12 @@ var dynCall_vjiii = makeInvalidEarlyAccess('dynCall_vjiii');
 var dynCall_vijfffi = makeInvalidEarlyAccess('dynCall_vijfffi');
 var dynCall_jiiiiiiii = makeInvalidEarlyAccess('dynCall_jiiiiiiii');
 var dynCall_vijiiiii = makeInvalidEarlyAccess('dynCall_vijiiiii');
+var dynCall_ijjiiiii = makeInvalidEarlyAccess('dynCall_ijjiiiii');
 var dynCall_ijjii = makeInvalidEarlyAccess('dynCall_ijjii');
 var dynCall_vijiiiiii = makeInvalidEarlyAccess('dynCall_vijiiiiii');
 var dynCall_viijjiii = makeInvalidEarlyAccess('dynCall_viijjiii');
 var dynCall_vijjiii = makeInvalidEarlyAccess('dynCall_vijjiii');
+var dynCall_viijjji = makeInvalidEarlyAccess('dynCall_viijjji');
 var dynCall_vijjji = makeInvalidEarlyAccess('dynCall_vijjji');
 var dynCall_viiiiiijji = makeInvalidEarlyAccess('dynCall_viiiiiijji');
 var dynCall_viiiiijji = makeInvalidEarlyAccess('dynCall_viiiiijji');
@@ -19690,8 +18214,6 @@ var dynCall_ijjjii = makeInvalidEarlyAccess('dynCall_ijjjii');
 var dynCall_ijjjfi = makeInvalidEarlyAccess('dynCall_ijjjfi');
 var dynCall_ijjjjii = makeInvalidEarlyAccess('dynCall_ijjjjii');
 var dynCall_ijjjiiiii = makeInvalidEarlyAccess('dynCall_ijjjiiiii');
-var dynCall_viffffffffi = makeInvalidEarlyAccess('dynCall_viffffffffi');
-var dynCall_iiiffffffffiii = makeInvalidEarlyAccess('dynCall_iiiffffffffiii');
 var dynCall_jjiiii = makeInvalidEarlyAccess('dynCall_jjiiii');
 var dynCall_idiiii = makeInvalidEarlyAccess('dynCall_idiiii');
 var dynCall_iiiiiiiiiiiiii = makeInvalidEarlyAccess('dynCall_iiiiiiiiiiiiii');
@@ -19748,8 +18270,9 @@ var dynCall_viiiijiiii = makeInvalidEarlyAccess('dynCall_viiiijiiii');
 var dynCall_jiiiiii = makeInvalidEarlyAccess('dynCall_jiiiiii');
 var dynCall_jiiiiiiiii = makeInvalidEarlyAccess('dynCall_jiiiiiiiii');
 var dynCall_jiiiiiiiiii = makeInvalidEarlyAccess('dynCall_jiiiiiiiiii');
+var dynCall_fiff = makeInvalidEarlyAccess('dynCall_fiff');
 var dynCall_vififiii = makeInvalidEarlyAccess('dynCall_vififiii');
-var dynCall_viffffffff = makeInvalidEarlyAccess('dynCall_viffffffff');
+var dynCall_vij = makeInvalidEarlyAccess('dynCall_vij');
 var dynCall_iiff = makeInvalidEarlyAccess('dynCall_iiff');
 var dynCall_iiiiifii = makeInvalidEarlyAccess('dynCall_iiiiifii');
 var dynCall_iiiiijii = makeInvalidEarlyAccess('dynCall_iiiiijii');
@@ -19771,6 +18294,75 @@ var dynCall_iiijjii = makeInvalidEarlyAccess('dynCall_iiijjii');
 var dynCall_ijiiiiii = makeInvalidEarlyAccess('dynCall_ijiiiiii');
 var dynCall_ijjiiiiii = makeInvalidEarlyAccess('dynCall_ijjiiiiii');
 var dynCall_vdi = makeInvalidEarlyAccess('dynCall_vdi');
+var dynCall_iiiijiii = makeInvalidEarlyAccess('dynCall_iiiijiii');
+var dynCall_iiiij = makeInvalidEarlyAccess('dynCall_iiiij');
+var dynCall_jiiji = makeInvalidEarlyAccess('dynCall_jiiji');
+var dynCall_fff = makeInvalidEarlyAccess('dynCall_fff');
+var dynCall_vif = makeInvalidEarlyAccess('dynCall_vif');
+var dynCall_viif = makeInvalidEarlyAccess('dynCall_viif');
+var dynCall_viij = makeInvalidEarlyAccess('dynCall_viij');
+var dynCall_ijj = makeInvalidEarlyAccess('dynCall_ijj');
+var dynCall_vj = makeInvalidEarlyAccess('dynCall_vj');
+var dynCall_viffff = makeInvalidEarlyAccess('dynCall_viffff');
+var dynCall_viiidd = makeInvalidEarlyAccess('dynCall_viiidd');
+var dynCall_viiiiiji = makeInvalidEarlyAccess('dynCall_viiiiiji');
+var dynCall_viiiiiif = makeInvalidEarlyAccess('dynCall_viiiiiif');
+var dynCall_iiijiiiiiiiiii = makeInvalidEarlyAccess('dynCall_iiijiiiiiiiiii');
+var dynCall_viiiiif = makeInvalidEarlyAccess('dynCall_viiiiif');
+var dynCall_viiff = makeInvalidEarlyAccess('dynCall_viiff');
+var dynCall_viiiiiiiiiiiiiiiiii = makeInvalidEarlyAccess('dynCall_viiiiiiiiiiiiiiiiii');
+var dynCall_vifff = makeInvalidEarlyAccess('dynCall_vifff');
+var dynCall_viifff = makeInvalidEarlyAccess('dynCall_viifff');
+var dynCall_viff = makeInvalidEarlyAccess('dynCall_viff');
+var dynCall_iiijj = makeInvalidEarlyAccess('dynCall_iiijj');
+var dynCall_ij = makeInvalidEarlyAccess('dynCall_ij');
+var dynCall_vid = makeInvalidEarlyAccess('dynCall_vid');
+var dynCall_vjiiiiiii = makeInvalidEarlyAccess('dynCall_vjiiiiiii');
+var dynCall_vf = makeInvalidEarlyAccess('dynCall_vf');
+var dynCall_vffff = makeInvalidEarlyAccess('dynCall_vffff');
+var dynCall_vff = makeInvalidEarlyAccess('dynCall_vff');
+var dynCall_iiij = makeInvalidEarlyAccess('dynCall_iiij');
+var dynCall_jij = makeInvalidEarlyAccess('dynCall_jij');
+var dynCall_viiiif = makeInvalidEarlyAccess('dynCall_viiiif');
+var dynCall_iiif = makeInvalidEarlyAccess('dynCall_iiif');
+var dynCall_fif = makeInvalidEarlyAccess('dynCall_fif');
+var dynCall_iiiiiifffiiifiii = makeInvalidEarlyAccess('dynCall_iiiiiifffiiifiii');
+var dynCall_viiiffffi = makeInvalidEarlyAccess('dynCall_viiiffffi');
+var dynCall_viiiffffffi = makeInvalidEarlyAccess('dynCall_viiiffffffi');
+var dynCall_iiiiiiifii = makeInvalidEarlyAccess('dynCall_iiiiiiifii');
+var dynCall_iijjiii = makeInvalidEarlyAccess('dynCall_iijjiii');
+var dynCall_vijjjii = makeInvalidEarlyAccess('dynCall_vijjjii');
+var dynCall_viid = makeInvalidEarlyAccess('dynCall_viid');
+var dynCall_viiif = makeInvalidEarlyAccess('dynCall_viiif');
+var dynCall_ffjfj = makeInvalidEarlyAccess('dynCall_ffjfj');
+var dynCall_fiiiif = makeInvalidEarlyAccess('dynCall_fiiiif');
+var dynCall_iiiiiifff = makeInvalidEarlyAccess('dynCall_iiiiiifff');
+var dynCall_iiiiiifiif = makeInvalidEarlyAccess('dynCall_iiiiiifiif');
+var dynCall_iiiiiifiii = makeInvalidEarlyAccess('dynCall_iiiiiifiii');
+var dynCall_iiiiiiifiif = makeInvalidEarlyAccess('dynCall_iiiiiiifiif');
+var dynCall_fiiiiiifiifif = makeInvalidEarlyAccess('dynCall_fiiiiiifiifif');
+var dynCall_fiiiiiifiiiif = makeInvalidEarlyAccess('dynCall_fiiiiiifiiiif');
+var dynCall_iifiiiijii = makeInvalidEarlyAccess('dynCall_iifiiiijii');
+var dynCall_vifif = makeInvalidEarlyAccess('dynCall_vifif');
+var dynCall_vifijii = makeInvalidEarlyAccess('dynCall_vifijii');
+var dynCall_iiiifffiii = makeInvalidEarlyAccess('dynCall_iiiifffiii');
+var dynCall_iiiifffffi = makeInvalidEarlyAccess('dynCall_iiiifffffi');
+var dynCall_viffiiiif = makeInvalidEarlyAccess('dynCall_viffiiiif');
+var dynCall_viffiifffffiii = makeInvalidEarlyAccess('dynCall_viffiifffffiii');
+var dynCall_viffffiifffiiiiif = makeInvalidEarlyAccess('dynCall_viffffiifffiiiiif');
+var dynCall_iiiifffffii = makeInvalidEarlyAccess('dynCall_iiiifffffii');
+var dynCall_viiiiiiiiiiifii = makeInvalidEarlyAccess('dynCall_viiiiiiiiiiifii');
+var dynCall_iiiiifiiiiif = makeInvalidEarlyAccess('dynCall_iiiiifiiiiif');
+var dynCall_viiifiiiii = makeInvalidEarlyAccess('dynCall_viiifiiiii');
+var dynCall_viiiifiiiiif = makeInvalidEarlyAccess('dynCall_viiiifiiiiif');
+var dynCall_iifff = makeInvalidEarlyAccess('dynCall_iifff');
+var dynCall_viijijj = makeInvalidEarlyAccess('dynCall_viijijj');
+var dynCall_viijj = makeInvalidEarlyAccess('dynCall_viijj');
+var dynCall_viiiij = makeInvalidEarlyAccess('dynCall_viiiij');
+var dynCall_viffffffffffffiiii = makeInvalidEarlyAccess('dynCall_viffffffffffffiiii');
+var dynCall_iif = makeInvalidEarlyAccess('dynCall_iif');
+var dynCall_iiiiiff = makeInvalidEarlyAccess('dynCall_iiiiiff');
+var dynCall_vd = makeInvalidEarlyAccess('dynCall_vd');
 var dynCall_f = makeInvalidEarlyAccess('dynCall_f');
 var dynCall_vfff = makeInvalidEarlyAccess('dynCall_vfff');
 var dynCall_ff = makeInvalidEarlyAccess('dynCall_ff');
@@ -19934,28 +18526,32 @@ function assignWasmExports(wasmExports) {
   dynCall_j = dynCalls['j'] = createExportWrapper('dynCall_j', 1);
   assert(typeof wasmExports['dynCall_ji'] != 'undefined', 'missing Wasm export: dynCall_ji');
   dynCall_ji = dynCalls['ji'] = createExportWrapper('dynCall_ji', 2);
-  assert(typeof wasmExports['dynCall_iiiijii'] != 'undefined', 'missing Wasm export: dynCall_iiiijii');
-  dynCall_iiiijii = dynCalls['iiiijii'] = createExportWrapper('dynCall_iiiijii', 8);
+  assert(typeof wasmExports['dynCall_iiiifii'] != 'undefined', 'missing Wasm export: dynCall_iiiifii');
+  dynCall_iiiifii = dynCalls['iiiifii'] = createExportWrapper('dynCall_iiiifii', 7);
   assert(typeof wasmExports['dynCall_iiiidii'] != 'undefined', 'missing Wasm export: dynCall_iiiidii');
   dynCall_iiiidii = dynCalls['iiiidii'] = createExportWrapper('dynCall_iiiidii', 7);
-  assert(typeof wasmExports['dynCall_vifi'] != 'undefined', 'missing Wasm export: dynCall_vifi');
-  dynCall_vifi = dynCalls['vifi'] = createExportWrapper('dynCall_vifi', 4);
-  assert(typeof wasmExports['dynCall_viifi'] != 'undefined', 'missing Wasm export: dynCall_viifi');
-  dynCall_viifi = dynCalls['viifi'] = createExportWrapper('dynCall_viifi', 5);
   assert(typeof wasmExports['dynCall_vidi'] != 'undefined', 'missing Wasm export: dynCall_vidi');
   dynCall_vidi = dynCalls['vidi'] = createExportWrapper('dynCall_vidi', 4);
   assert(typeof wasmExports['dynCall_viidi'] != 'undefined', 'missing Wasm export: dynCall_viidi');
   dynCall_viidi = dynCalls['viidi'] = createExportWrapper('dynCall_viidi', 5);
   assert(typeof wasmExports['dynCall_iji'] != 'undefined', 'missing Wasm export: dynCall_iji');
   dynCall_iji = dynCalls['iji'] = createExportWrapper('dynCall_iji', 4);
+  assert(typeof wasmExports['dynCall_vifi'] != 'undefined', 'missing Wasm export: dynCall_vifi');
+  dynCall_vifi = dynCalls['vifi'] = createExportWrapper('dynCall_vifi', 4);
+  assert(typeof wasmExports['dynCall_viifi'] != 'undefined', 'missing Wasm export: dynCall_viifi');
+  dynCall_viifi = dynCalls['viifi'] = createExportWrapper('dynCall_viifi', 5);
+  assert(typeof wasmExports['dynCall_viiffi'] != 'undefined', 'missing Wasm export: dynCall_viiffi');
+  dynCall_viiffi = dynCalls['viiffi'] = createExportWrapper('dynCall_viiffi', 6);
   assert(typeof wasmExports['dynCall_iiifii'] != 'undefined', 'missing Wasm export: dynCall_iiifii');
   dynCall_iiifii = dynCalls['iiifii'] = createExportWrapper('dynCall_iiifii', 6);
-  assert(typeof wasmExports['dynCall_iiiiiiiiiji'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiiiiji');
-  dynCall_iiiiiiiiiji = dynCalls['iiiiiiiiiji'] = createExportWrapper('dynCall_iiiiiiiiiji', 12);
-  assert(typeof wasmExports['dynCall_vji'] != 'undefined', 'missing Wasm export: dynCall_vji');
-  dynCall_vji = dynCalls['vji'] = createExportWrapper('dynCall_vji', 4);
-  assert(typeof wasmExports['dynCall_jiii'] != 'undefined', 'missing Wasm export: dynCall_jiii');
-  dynCall_jiii = dynCalls['jiii'] = createExportWrapper('dynCall_jiii', 4);
+  assert(typeof wasmExports['dynCall_viiiifii'] != 'undefined', 'missing Wasm export: dynCall_viiiifii');
+  dynCall_viiiifii = dynCalls['viiiifii'] = createExportWrapper('dynCall_viiiifii', 8);
+  assert(typeof wasmExports['dynCall_iiffi'] != 'undefined', 'missing Wasm export: dynCall_iiffi');
+  dynCall_iiffi = dynCalls['iiffi'] = createExportWrapper('dynCall_iiffi', 5);
+  assert(typeof wasmExports['dynCall_fiiii'] != 'undefined', 'missing Wasm export: dynCall_fiiii');
+  dynCall_fiiii = dynCalls['fiiii'] = createExportWrapper('dynCall_fiiii', 5);
+  assert(typeof wasmExports['dynCall_iiidii'] != 'undefined', 'missing Wasm export: dynCall_iiidii');
+  dynCall_iiidii = dynCalls['iiidii'] = createExportWrapper('dynCall_iiidii', 6);
   assert(typeof wasmExports['dynCall_viijjii'] != 'undefined', 'missing Wasm export: dynCall_viijjii');
   dynCall_viijjii = dynCalls['viijjii'] = createExportWrapper('dynCall_viijjii', 9);
   assert(typeof wasmExports['dynCall_viji'] != 'undefined', 'missing Wasm export: dynCall_viji');
@@ -19966,18 +18562,18 @@ function assignWasmExports(wasmExports) {
   dynCall_jjiiiiiiiiii = dynCalls['jjiiiiiiiiii'] = createExportWrapper('dynCall_jjiiiiiiiiii', 13);
   assert(typeof wasmExports['dynCall_fi'] != 'undefined', 'missing Wasm export: dynCall_fi');
   dynCall_fi = dynCalls['fi'] = createExportWrapper('dynCall_fi', 2);
-  assert(typeof wasmExports['dynCall_iiffi'] != 'undefined', 'missing Wasm export: dynCall_iiffi');
-  dynCall_iiffi = dynCalls['iiffi'] = createExportWrapper('dynCall_iiffi', 5);
-  assert(typeof wasmExports['dynCall_fiiii'] != 'undefined', 'missing Wasm export: dynCall_fiiii');
-  dynCall_fiiii = dynCalls['fiiii'] = createExportWrapper('dynCall_fiiii', 5);
-  assert(typeof wasmExports['dynCall_iiidii'] != 'undefined', 'missing Wasm export: dynCall_iiidii');
-  dynCall_iiidii = dynCalls['iiidii'] = createExportWrapper('dynCall_iiidii', 6);
+  assert(typeof wasmExports['dynCall_jiii'] != 'undefined', 'missing Wasm export: dynCall_jiii');
+  dynCall_jiii = dynCalls['jiii'] = createExportWrapper('dynCall_jiii', 4);
+  assert(typeof wasmExports['dynCall_iiiiijiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiijiii');
+  dynCall_iiiiijiii = dynCalls['iiiiijiii'] = createExportWrapper('dynCall_iiiiijiii', 10);
   assert(typeof wasmExports['dynCall_iiji'] != 'undefined', 'missing Wasm export: dynCall_iiji');
   dynCall_iiji = dynCalls['iiji'] = createExportWrapper('dynCall_iiji', 5);
   assert(typeof wasmExports['dynCall_jjji'] != 'undefined', 'missing Wasm export: dynCall_jjji');
   dynCall_jjji = dynCalls['jjji'] = createExportWrapper('dynCall_jjji', 6);
-  assert(typeof wasmExports['dynCall_iiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiiiii');
-  dynCall_iiiiiiiiii = dynCalls['iiiiiiiiii'] = createExportWrapper('dynCall_iiiiiiiiii', 10);
+  assert(typeof wasmExports['dynCall_iiifiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiifiiiiiii');
+  dynCall_iiifiiiiiii = dynCalls['iiifiiiiiii'] = createExportWrapper('dynCall_iiifiiiiiii', 11);
+  assert(typeof wasmExports['dynCall_fffi'] != 'undefined', 'missing Wasm export: dynCall_fffi');
+  dynCall_fffi = dynCalls['fffi'] = createExportWrapper('dynCall_fffi', 4);
   assert(typeof wasmExports['dynCall_viiififiii'] != 'undefined', 'missing Wasm export: dynCall_viiififiii');
   dynCall_viiififiii = dynCalls['viiififiii'] = createExportWrapper('dynCall_viiififiii', 10);
   assert(typeof wasmExports['dynCall_fiiffi'] != 'undefined', 'missing Wasm export: dynCall_fiiffi');
@@ -19988,30 +18584,28 @@ function assignWasmExports(wasmExports) {
   dynCall_vififiiii = dynCalls['vififiiii'] = createExportWrapper('dynCall_vififiiii', 9);
   assert(typeof wasmExports['dynCall_fiffi'] != 'undefined', 'missing Wasm export: dynCall_fiffi');
   dynCall_fiffi = dynCalls['fiffi'] = createExportWrapper('dynCall_fiffi', 5);
-  assert(typeof wasmExports['dynCall_iiifiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiifiiiiiii');
-  dynCall_iiifiiiiiii = dynCalls['iiifiiiiiii'] = createExportWrapper('dynCall_iiifiiiiiii', 11);
-  assert(typeof wasmExports['dynCall_iiiiijiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiijiii');
-  dynCall_iiiiijiii = dynCalls['iiiiijiii'] = createExportWrapper('dynCall_iiiiijiii', 10);
-  assert(typeof wasmExports['dynCall_viiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiii');
-  dynCall_viiiiiiiii = dynCalls['viiiiiiiii'] = createExportWrapper('dynCall_viiiiiiiii', 10);
-  assert(typeof wasmExports['dynCall_jijii'] != 'undefined', 'missing Wasm export: dynCall_jijii');
-  dynCall_jijii = dynCalls['jijii'] = createExportWrapper('dynCall_jijii', 6);
-  assert(typeof wasmExports['dynCall_vfiii'] != 'undefined', 'missing Wasm export: dynCall_vfiii');
-  dynCall_vfiii = dynCalls['vfiii'] = createExportWrapper('dynCall_vfiii', 5);
-  assert(typeof wasmExports['dynCall_viiidi'] != 'undefined', 'missing Wasm export: dynCall_viiidi');
-  dynCall_viiidi = dynCalls['viiidi'] = createExportWrapper('dynCall_viiidi', 6);
+  assert(typeof wasmExports['dynCall_iiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiiiii');
+  dynCall_iiiiiiiiii = dynCalls['iiiiiiiiii'] = createExportWrapper('dynCall_iiiiiiiiii', 10);
+  assert(typeof wasmExports['dynCall_fii'] != 'undefined', 'missing Wasm export: dynCall_fii');
+  dynCall_fii = dynCalls['fii'] = createExportWrapper('dynCall_fii', 3);
+  assert(typeof wasmExports['dynCall_viffffffi'] != 'undefined', 'missing Wasm export: dynCall_viffffffi');
+  dynCall_viffffffi = dynCalls['viffffffi'] = createExportWrapper('dynCall_viffffffi', 9);
+  assert(typeof wasmExports['dynCall_vffi'] != 'undefined', 'missing Wasm export: dynCall_vffi');
+  dynCall_vffi = dynCalls['vffi'] = createExportWrapper('dynCall_vffi', 4);
+  assert(typeof wasmExports['dynCall_viffi'] != 'undefined', 'missing Wasm export: dynCall_viffi');
+  dynCall_viffi = dynCalls['viffi'] = createExportWrapper('dynCall_viffi', 5);
+  assert(typeof wasmExports['dynCall_vfffi'] != 'undefined', 'missing Wasm export: dynCall_vfffi');
+  dynCall_vfffi = dynCalls['vfffi'] = createExportWrapper('dynCall_vfffi', 5);
   assert(typeof wasmExports['dynCall_viiiifi'] != 'undefined', 'missing Wasm export: dynCall_viiiifi');
   dynCall_viiiifi = dynCalls['viiiifi'] = createExportWrapper('dynCall_viiiifi', 7);
-  assert(typeof wasmExports['dynCall_iiiifii'] != 'undefined', 'missing Wasm export: dynCall_iiiifii');
-  dynCall_iiiifii = dynCalls['iiiifii'] = createExportWrapper('dynCall_iiiifii', 7);
-  assert(typeof wasmExports['dynCall_viiiifii'] != 'undefined', 'missing Wasm export: dynCall_viiiifii');
-  dynCall_viiiifii = dynCalls['viiiifii'] = createExportWrapper('dynCall_viiiifii', 8);
-  assert(typeof wasmExports['dynCall_viiffi'] != 'undefined', 'missing Wasm export: dynCall_viiffi');
-  dynCall_viiffi = dynCalls['viiffi'] = createExportWrapper('dynCall_viiffi', 6);
-  assert(typeof wasmExports['dynCall_iijiii'] != 'undefined', 'missing Wasm export: dynCall_iijiii');
-  dynCall_iijiii = dynCalls['iijiii'] = createExportWrapper('dynCall_iijiii', 7);
-  assert(typeof wasmExports['dynCall_vijii'] != 'undefined', 'missing Wasm export: dynCall_vijii');
-  dynCall_vijii = dynCalls['vijii'] = createExportWrapper('dynCall_vijii', 6);
+  assert(typeof wasmExports['dynCall_iiiiiiiiiji'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiiiiji');
+  dynCall_iiiiiiiiiji = dynCalls['iiiiiiiiiji'] = createExportWrapper('dynCall_iiiiiiiiiji', 12);
+  assert(typeof wasmExports['dynCall_vji'] != 'undefined', 'missing Wasm export: dynCall_vji');
+  dynCall_vji = dynCalls['vji'] = createExportWrapper('dynCall_vji', 4);
+  assert(typeof wasmExports['dynCall_viiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiii');
+  dynCall_viiiiiiiii = dynCalls['viiiiiiiii'] = createExportWrapper('dynCall_viiiiiiiii', 10);
+  assert(typeof wasmExports['dynCall_viiidi'] != 'undefined', 'missing Wasm export: dynCall_viiidi');
+  dynCall_viiidi = dynCalls['viiidi'] = createExportWrapper('dynCall_viiidi', 6);
   assert(typeof wasmExports['dynCall_iifi'] != 'undefined', 'missing Wasm export: dynCall_iifi');
   dynCall_iifi = dynCalls['iifi'] = createExportWrapper('dynCall_iifi', 4);
   assert(typeof wasmExports['dynCall_fiiiii'] != 'undefined', 'missing Wasm export: dynCall_fiiiii');
@@ -20020,18 +18614,22 @@ function assignWasmExports(wasmExports) {
   dynCall_iiifi = dynCalls['iiifi'] = createExportWrapper('dynCall_iiifi', 5);
   assert(typeof wasmExports['dynCall_vifii'] != 'undefined', 'missing Wasm export: dynCall_vifii');
   dynCall_vifii = dynCalls['vifii'] = createExportWrapper('dynCall_vifii', 5);
-  assert(typeof wasmExports['dynCall_viiiidi'] != 'undefined', 'missing Wasm export: dynCall_viiiidi');
-  dynCall_viiiidi = dynCalls['viiiidi'] = createExportWrapper('dynCall_viiiidi', 7);
-  assert(typeof wasmExports['dynCall_iiiiiiidii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiidii');
-  dynCall_iiiiiiidii = dynCalls['iiiiiiidii'] = createExportWrapper('dynCall_iiiiiiidii', 10);
-  assert(typeof wasmExports['dynCall_viiidiii'] != 'undefined', 'missing Wasm export: dynCall_viiidiii');
-  dynCall_viiidiii = dynCalls['viiidiii'] = createExportWrapper('dynCall_viiidiii', 8);
+  assert(typeof wasmExports['dynCall_iijiii'] != 'undefined', 'missing Wasm export: dynCall_iijiii');
+  dynCall_iijiii = dynCalls['iijiii'] = createExportWrapper('dynCall_iijiii', 7);
+  assert(typeof wasmExports['dynCall_vijii'] != 'undefined', 'missing Wasm export: dynCall_vijii');
+  dynCall_vijii = dynCalls['vijii'] = createExportWrapper('dynCall_vijii', 6);
+  assert(typeof wasmExports['dynCall_jijii'] != 'undefined', 'missing Wasm export: dynCall_jijii');
+  dynCall_jijii = dynCalls['jijii'] = createExportWrapper('dynCall_jijii', 6);
+  assert(typeof wasmExports['dynCall_vfiii'] != 'undefined', 'missing Wasm export: dynCall_vfiii');
+  dynCall_vfiii = dynCalls['vfiii'] = createExportWrapper('dynCall_vfiii', 5);
+  assert(typeof wasmExports['dynCall_di'] != 'undefined', 'missing Wasm export: dynCall_di');
+  dynCall_di = dynCalls['di'] = createExportWrapper('dynCall_di', 2);
   assert(typeof wasmExports['dynCall_dii'] != 'undefined', 'missing Wasm export: dynCall_dii');
   dynCall_dii = dynCalls['dii'] = createExportWrapper('dynCall_dii', 3);
-  assert(typeof wasmExports['dynCall_iiiiidii'] != 'undefined', 'missing Wasm export: dynCall_iiiiidii');
-  dynCall_iiiiidii = dynCalls['iiiiidii'] = createExportWrapper('dynCall_iiiiidii', 8);
-  assert(typeof wasmExports['dynCall_viiiiidi'] != 'undefined', 'missing Wasm export: dynCall_viiiiidi');
-  dynCall_viiiiidi = dynCalls['viiiiidi'] = createExportWrapper('dynCall_viiiiidi', 8);
+  assert(typeof wasmExports['dynCall_iiiffi'] != 'undefined', 'missing Wasm export: dynCall_iiiffi');
+  dynCall_iiiffi = dynCalls['iiiffi'] = createExportWrapper('dynCall_iiiffi', 6);
+  assert(typeof wasmExports['dynCall_iiiifi'] != 'undefined', 'missing Wasm export: dynCall_iiiifi');
+  dynCall_iiiifi = dynCalls['iiiifi'] = createExportWrapper('dynCall_iiiifi', 6);
   assert(typeof wasmExports['dynCall_ijji'] != 'undefined', 'missing Wasm export: dynCall_ijji');
   dynCall_ijji = dynCalls['ijji'] = createExportWrapper('dynCall_ijji', 6);
   assert(typeof wasmExports['dynCall_viiiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiiiii');
@@ -20050,230 +18648,32 @@ function assignWasmExports(wasmExports) {
   dynCall_iiiijjii = dynCalls['iiiijjii'] = createExportWrapper('dynCall_iiiijjii', 10);
   assert(typeof wasmExports['dynCall_iijii'] != 'undefined', 'missing Wasm export: dynCall_iijii');
   dynCall_iijii = dynCalls['iijii'] = createExportWrapper('dynCall_iijii', 6);
-  assert(typeof wasmExports['dynCall_viffi'] != 'undefined', 'missing Wasm export: dynCall_viffi');
-  dynCall_viffi = dynCalls['viffi'] = createExportWrapper('dynCall_viffi', 5);
-  assert(typeof wasmExports['dynCall_fii'] != 'undefined', 'missing Wasm export: dynCall_fii');
-  dynCall_fii = dynCalls['fii'] = createExportWrapper('dynCall_fii', 3);
-  assert(typeof wasmExports['dynCall_viffffffi'] != 'undefined', 'missing Wasm export: dynCall_viffffffi');
-  dynCall_viffffffi = dynCalls['viffffffi'] = createExportWrapper('dynCall_viffffffi', 9);
-  assert(typeof wasmExports['dynCall_vffi'] != 'undefined', 'missing Wasm export: dynCall_vffi');
-  dynCall_vffi = dynCalls['vffi'] = createExportWrapper('dynCall_vffi', 4);
-  assert(typeof wasmExports['dynCall_vfffi'] != 'undefined', 'missing Wasm export: dynCall_vfffi');
-  dynCall_vfffi = dynCalls['vfffi'] = createExportWrapper('dynCall_vfffi', 5);
-  assert(typeof wasmExports['dynCall_fffi'] != 'undefined', 'missing Wasm export: dynCall_fffi');
-  dynCall_fffi = dynCalls['fffi'] = createExportWrapper('dynCall_fffi', 4);
+  assert(typeof wasmExports['dynCall_viiiidi'] != 'undefined', 'missing Wasm export: dynCall_viiiidi');
+  dynCall_viiiidi = dynCalls['viiiidi'] = createExportWrapper('dynCall_viiiidi', 7);
+  assert(typeof wasmExports['dynCall_iiiiiiidii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiidii');
+  dynCall_iiiiiiidii = dynCalls['iiiiiiidii'] = createExportWrapper('dynCall_iiiiiiidii', 10);
+  assert(typeof wasmExports['dynCall_viiidiii'] != 'undefined', 'missing Wasm export: dynCall_viiidiii');
+  dynCall_viiidiii = dynCalls['viiidiii'] = createExportWrapper('dynCall_viiidiii', 8);
+  assert(typeof wasmExports['dynCall_iiiiidii'] != 'undefined', 'missing Wasm export: dynCall_iiiiidii');
+  dynCall_iiiiidii = dynCalls['iiiiidii'] = createExportWrapper('dynCall_iiiiidii', 8);
+  assert(typeof wasmExports['dynCall_viiiiidi'] != 'undefined', 'missing Wasm export: dynCall_viiiiidi');
+  dynCall_viiiiidi = dynCalls['viiiiidi'] = createExportWrapper('dynCall_viiiiidi', 8);
   assert(typeof wasmExports['dynCall_viidiji'] != 'undefined', 'missing Wasm export: dynCall_viidiji');
   dynCall_viidiji = dynCalls['viidiji'] = createExportWrapper('dynCall_viidiji', 8);
   assert(typeof wasmExports['dynCall_viidjii'] != 'undefined', 'missing Wasm export: dynCall_viidjii');
   dynCall_viidjii = dynCalls['viidjii'] = createExportWrapper('dynCall_viidjii', 8);
-  assert(typeof wasmExports['dynCall_di'] != 'undefined', 'missing Wasm export: dynCall_di');
-  dynCall_di = dynCalls['di'] = createExportWrapper('dynCall_di', 2);
-  assert(typeof wasmExports['dynCall_iiiffi'] != 'undefined', 'missing Wasm export: dynCall_iiiffi');
-  dynCall_iiiffi = dynCalls['iiiffi'] = createExportWrapper('dynCall_iiiffi', 6);
-  assert(typeof wasmExports['dynCall_iiiifi'] != 'undefined', 'missing Wasm export: dynCall_iiiifi');
-  dynCall_iiiifi = dynCalls['iiiifi'] = createExportWrapper('dynCall_iiiifi', 6);
-  assert(typeof wasmExports['dynCall_iidi'] != 'undefined', 'missing Wasm export: dynCall_iidi');
-  dynCall_iidi = dynCalls['iidi'] = createExportWrapper('dynCall_iidi', 4);
-  assert(typeof wasmExports['dynCall_fifi'] != 'undefined', 'missing Wasm export: dynCall_fifi');
-  dynCall_fifi = dynCalls['fifi'] = createExportWrapper('dynCall_fifi', 4);
-  assert(typeof wasmExports['dynCall_iiiijiii'] != 'undefined', 'missing Wasm export: dynCall_iiiijiii');
-  dynCall_iiiijiii = dynCalls['iiiijiii'] = createExportWrapper('dynCall_iiiijiii', 9);
-  assert(typeof wasmExports['dynCall_iiiij'] != 'undefined', 'missing Wasm export: dynCall_iiiij');
-  dynCall_iiiij = dynCalls['iiiij'] = createExportWrapper('dynCall_iiiij', 6);
-  assert(typeof wasmExports['dynCall_vif'] != 'undefined', 'missing Wasm export: dynCall_vif');
-  dynCall_vif = dynCalls['vif'] = createExportWrapper('dynCall_vif', 3);
-  assert(typeof wasmExports['dynCall_viif'] != 'undefined', 'missing Wasm export: dynCall_viif');
-  dynCall_viif = dynCalls['viif'] = createExportWrapper('dynCall_viif', 4);
-  assert(typeof wasmExports['dynCall_viij'] != 'undefined', 'missing Wasm export: dynCall_viij');
-  dynCall_viij = dynCalls['viij'] = createExportWrapper('dynCall_viij', 5);
-  assert(typeof wasmExports['dynCall_fff'] != 'undefined', 'missing Wasm export: dynCall_fff');
-  dynCall_fff = dynCalls['fff'] = createExportWrapper('dynCall_fff', 3);
-  assert(typeof wasmExports['dynCall_ijj'] != 'undefined', 'missing Wasm export: dynCall_ijj');
-  dynCall_ijj = dynCalls['ijj'] = createExportWrapper('dynCall_ijj', 5);
-  assert(typeof wasmExports['dynCall_vjji'] != 'undefined', 'missing Wasm export: dynCall_vjji');
-  dynCall_vjji = dynCalls['vjji'] = createExportWrapper('dynCall_vjji', 6);
-  assert(typeof wasmExports['dynCall_vj'] != 'undefined', 'missing Wasm export: dynCall_vj');
-  dynCall_vj = dynCalls['vj'] = createExportWrapper('dynCall_vj', 3);
-  assert(typeof wasmExports['dynCall_viffff'] != 'undefined', 'missing Wasm export: dynCall_viffff');
-  dynCall_viffff = dynCalls['viffff'] = createExportWrapper('dynCall_viffff', 6);
-  assert(typeof wasmExports['dynCall_jiiji'] != 'undefined', 'missing Wasm export: dynCall_jiiji');
-  dynCall_jiiji = dynCalls['jiiji'] = createExportWrapper('dynCall_jiiji', 6);
-  assert(typeof wasmExports['dynCall_vij'] != 'undefined', 'missing Wasm export: dynCall_vij');
-  dynCall_vij = dynCalls['vij'] = createExportWrapper('dynCall_vij', 4);
-  assert(typeof wasmExports['dynCall_jij'] != 'undefined', 'missing Wasm export: dynCall_jij');
-  dynCall_jij = dynCalls['jij'] = createExportWrapper('dynCall_jij', 4);
-  assert(typeof wasmExports['dynCall_iiijj'] != 'undefined', 'missing Wasm export: dynCall_iiijj');
-  dynCall_iiijj = dynCalls['iiijj'] = createExportWrapper('dynCall_iiijj', 7);
-  assert(typeof wasmExports['dynCall_vid'] != 'undefined', 'missing Wasm export: dynCall_vid');
-  dynCall_vid = dynCalls['vid'] = createExportWrapper('dynCall_vid', 3);
-  assert(typeof wasmExports['dynCall_viiiiif'] != 'undefined', 'missing Wasm export: dynCall_viiiiif');
-  dynCall_viiiiif = dynCalls['viiiiif'] = createExportWrapper('dynCall_viiiiif', 7);
-  assert(typeof wasmExports['dynCall_viiiif'] != 'undefined', 'missing Wasm export: dynCall_viiiif');
-  dynCall_viiiif = dynCalls['viiiif'] = createExportWrapper('dynCall_viiiif', 6);
-  assert(typeof wasmExports['dynCall_viiiiiif'] != 'undefined', 'missing Wasm export: dynCall_viiiiiif');
-  dynCall_viiiiiif = dynCalls['viiiiiif'] = createExportWrapper('dynCall_viiiiiif', 8);
-  assert(typeof wasmExports['dynCall_iiif'] != 'undefined', 'missing Wasm export: dynCall_iiif');
-  dynCall_iiif = dynCalls['iiif'] = createExportWrapper('dynCall_iiif', 4);
-  assert(typeof wasmExports['dynCall_iidii'] != 'undefined', 'missing Wasm export: dynCall_iidii');
-  dynCall_iidii = dynCalls['iidii'] = createExportWrapper('dynCall_iidii', 5);
-  assert(typeof wasmExports['dynCall_fif'] != 'undefined', 'missing Wasm export: dynCall_fif');
-  dynCall_fif = dynCalls['fif'] = createExportWrapper('dynCall_fif', 3);
-  assert(typeof wasmExports['dynCall_iiiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiiifiii');
-  dynCall_iiiifiii = dynCalls['iiiifiii'] = createExportWrapper('dynCall_iiiifiii', 8);
-  assert(typeof wasmExports['dynCall_iiijji'] != 'undefined', 'missing Wasm export: dynCall_iiijji');
-  dynCall_iiijji = dynCalls['iiijji'] = createExportWrapper('dynCall_iiijji', 8);
-  assert(typeof wasmExports['dynCall_ijjiiiii'] != 'undefined', 'missing Wasm export: dynCall_ijjiiiii');
-  dynCall_ijjiiiii = dynCalls['ijjiiiii'] = createExportWrapper('dynCall_ijjiiiii', 10);
-  assert(typeof wasmExports['dynCall_ijiiiii'] != 'undefined', 'missing Wasm export: dynCall_ijiiiii');
-  dynCall_ijiiiii = dynCalls['ijiiiii'] = createExportWrapper('dynCall_ijiiiii', 8);
-  assert(typeof wasmExports['dynCall_jjii'] != 'undefined', 'missing Wasm export: dynCall_jjii');
-  dynCall_jjii = dynCalls['jjii'] = createExportWrapper('dynCall_jjii', 5);
-  assert(typeof wasmExports['dynCall_ijiii'] != 'undefined', 'missing Wasm export: dynCall_ijiii');
-  dynCall_ijiii = dynCalls['ijiii'] = createExportWrapper('dynCall_ijiii', 6);
-  assert(typeof wasmExports['dynCall_vijiii'] != 'undefined', 'missing Wasm export: dynCall_vijiii');
-  dynCall_vijiii = dynCalls['vijiii'] = createExportWrapper('dynCall_vijiii', 7);
-  assert(typeof wasmExports['dynCall_vf'] != 'undefined', 'missing Wasm export: dynCall_vf');
-  dynCall_vf = dynCalls['vf'] = createExportWrapper('dynCall_vf', 2);
-  assert(typeof wasmExports['dynCall_vffff'] != 'undefined', 'missing Wasm export: dynCall_vffff');
-  dynCall_vffff = dynCalls['vffff'] = createExportWrapper('dynCall_vffff', 5);
-  assert(typeof wasmExports['dynCall_vff'] != 'undefined', 'missing Wasm export: dynCall_vff');
-  dynCall_vff = dynCalls['vff'] = createExportWrapper('dynCall_vff', 3);
-  assert(typeof wasmExports['dynCall_iiij'] != 'undefined', 'missing Wasm export: dynCall_iiij');
-  dynCall_iiij = dynCalls['iiij'] = createExportWrapper('dynCall_iiij', 5);
-  assert(typeof wasmExports['dynCall_viiifi'] != 'undefined', 'missing Wasm export: dynCall_viiifi');
-  dynCall_viiifi = dynCalls['viiifi'] = createExportWrapper('dynCall_viiifi', 6);
-  assert(typeof wasmExports['dynCall_viiiiifi'] != 'undefined', 'missing Wasm export: dynCall_viiiiifi');
-  dynCall_viiiiifi = dynCalls['viiiiifi'] = createExportWrapper('dynCall_viiiiifi', 8);
-  assert(typeof wasmExports['dynCall_viiiiiji'] != 'undefined', 'missing Wasm export: dynCall_viiiiiji');
-  dynCall_viiiiiji = dynCalls['viiiiiji'] = createExportWrapper('dynCall_viiiiiji', 9);
-  assert(typeof wasmExports['dynCall_iiijiiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiijiiiiiiiiii');
-  dynCall_iiijiiiiiiiiii = dynCalls['iiijiiiiiiiiii'] = createExportWrapper('dynCall_iiijiiiiiiiiii', 15);
-  assert(typeof wasmExports['dynCall_viiff'] != 'undefined', 'missing Wasm export: dynCall_viiff');
-  dynCall_viiff = dynCalls['viiff'] = createExportWrapper('dynCall_viiff', 5);
-  assert(typeof wasmExports['dynCall_viiiiiiiiiiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiiiiiiiiiiii');
-  dynCall_viiiiiiiiiiiiiiiiii = dynCalls['viiiiiiiiiiiiiiiiii'] = createExportWrapper('dynCall_viiiiiiiiiiiiiiiiii', 19);
-  assert(typeof wasmExports['dynCall_vifff'] != 'undefined', 'missing Wasm export: dynCall_vifff');
-  dynCall_vifff = dynCalls['vifff'] = createExportWrapper('dynCall_vifff', 5);
-  assert(typeof wasmExports['dynCall_viifff'] != 'undefined', 'missing Wasm export: dynCall_viifff');
-  dynCall_viifff = dynCalls['viifff'] = createExportWrapper('dynCall_viifff', 6);
-  assert(typeof wasmExports['dynCall_viff'] != 'undefined', 'missing Wasm export: dynCall_viff');
-  dynCall_viff = dynCalls['viff'] = createExportWrapper('dynCall_viff', 4);
-  assert(typeof wasmExports['dynCall_viijjji'] != 'undefined', 'missing Wasm export: dynCall_viijjji');
-  dynCall_viijjji = dynCalls['viijjji'] = createExportWrapper('dynCall_viijjji', 10);
-  assert(typeof wasmExports['dynCall_iiiiiifffiiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiifffiiifiii');
-  dynCall_iiiiiifffiiifiii = dynCalls['iiiiiifffiiifiii'] = createExportWrapper('dynCall_iiiiiifffiiifiii', 16);
-  assert(typeof wasmExports['dynCall_viiiffi'] != 'undefined', 'missing Wasm export: dynCall_viiiffi');
-  dynCall_viiiffi = dynCalls['viiiffi'] = createExportWrapper('dynCall_viiiffi', 7);
-  assert(typeof wasmExports['dynCall_viiiffffi'] != 'undefined', 'missing Wasm export: dynCall_viiiffffi');
-  dynCall_viiiffffi = dynCalls['viiiffffi'] = createExportWrapper('dynCall_viiiffffi', 9);
-  assert(typeof wasmExports['dynCall_viiiffffffi'] != 'undefined', 'missing Wasm export: dynCall_viiiffffffi');
-  dynCall_viiiffffffi = dynCalls['viiiffffffi'] = createExportWrapper('dynCall_viiiffffffi', 11);
-  assert(typeof wasmExports['dynCall_viiffffffi'] != 'undefined', 'missing Wasm export: dynCall_viiffffffi');
-  dynCall_viiffffffi = dynCalls['viiffffffi'] = createExportWrapper('dynCall_viiffffffi', 10);
-  assert(typeof wasmExports['dynCall_viiffffi'] != 'undefined', 'missing Wasm export: dynCall_viiffffi');
-  dynCall_viiffffi = dynCalls['viiffffi'] = createExportWrapper('dynCall_viiffffi', 8);
-  assert(typeof wasmExports['dynCall_iiiiiiifii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiifii');
-  dynCall_iiiiiiifii = dynCalls['iiiiiiifii'] = createExportWrapper('dynCall_iiiiiiifii', 10);
-  assert(typeof wasmExports['dynCall_iijjiii'] != 'undefined', 'missing Wasm export: dynCall_iijjiii');
-  dynCall_iijjiii = dynCalls['iijjiii'] = createExportWrapper('dynCall_iijjiii', 9);
-  assert(typeof wasmExports['dynCall_vijjjii'] != 'undefined', 'missing Wasm export: dynCall_vijjjii');
-  dynCall_vijjjii = dynCalls['vijjjii'] = createExportWrapper('dynCall_vijjjii', 10);
-  assert(typeof wasmExports['dynCall_viid'] != 'undefined', 'missing Wasm export: dynCall_viid');
-  dynCall_viid = dynCalls['viid'] = createExportWrapper('dynCall_viid', 4);
-  assert(typeof wasmExports['dynCall_viidii'] != 'undefined', 'missing Wasm export: dynCall_viidii');
-  dynCall_viidii = dynCalls['viidii'] = createExportWrapper('dynCall_viidii', 6);
-  assert(typeof wasmExports['dynCall_viiif'] != 'undefined', 'missing Wasm export: dynCall_viiif');
-  dynCall_viiif = dynCalls['viiif'] = createExportWrapper('dynCall_viiif', 5);
-  assert(typeof wasmExports['dynCall_ffjfj'] != 'undefined', 'missing Wasm export: dynCall_ffjfj');
-  dynCall_ffjfj = dynCalls['ffjfj'] = createExportWrapper('dynCall_ffjfj', 7);
-  assert(typeof wasmExports['dynCall_viifii'] != 'undefined', 'missing Wasm export: dynCall_viifii');
-  dynCall_viifii = dynCalls['viifii'] = createExportWrapper('dynCall_viifii', 6);
-  assert(typeof wasmExports['dynCall_viiifii'] != 'undefined', 'missing Wasm export: dynCall_viiifii');
-  dynCall_viiifii = dynCalls['viiifii'] = createExportWrapper('dynCall_viiifii', 7);
-  assert(typeof wasmExports['dynCall_fiiiif'] != 'undefined', 'missing Wasm export: dynCall_fiiiif');
-  dynCall_fiiiif = dynCalls['fiiiif'] = createExportWrapper('dynCall_fiiiif', 6);
-  assert(typeof wasmExports['dynCall_iiiiiifff'] != 'undefined', 'missing Wasm export: dynCall_iiiiiifff');
-  dynCall_iiiiiifff = dynCalls['iiiiiifff'] = createExportWrapper('dynCall_iiiiiifff', 9);
-  assert(typeof wasmExports['dynCall_iiiiiifiif'] != 'undefined', 'missing Wasm export: dynCall_iiiiiifiif');
-  dynCall_iiiiiifiif = dynCalls['iiiiiifiif'] = createExportWrapper('dynCall_iiiiiifiif', 10);
-  assert(typeof wasmExports['dynCall_iiiiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiifiii');
-  dynCall_iiiiifiii = dynCalls['iiiiifiii'] = createExportWrapper('dynCall_iiiiifiii', 9);
-  assert(typeof wasmExports['dynCall_iiiiiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiifiii');
-  dynCall_iiiiiifiii = dynCalls['iiiiiifiii'] = createExportWrapper('dynCall_iiiiiifiii', 10);
-  assert(typeof wasmExports['dynCall_iiiiiiifiif'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiifiif');
-  dynCall_iiiiiiifiif = dynCalls['iiiiiiifiif'] = createExportWrapper('dynCall_iiiiiiifiif', 11);
-  assert(typeof wasmExports['dynCall_fiff'] != 'undefined', 'missing Wasm export: dynCall_fiff');
-  dynCall_fiff = dynCalls['fiff'] = createExportWrapper('dynCall_fiff', 4);
-  assert(typeof wasmExports['dynCall_fiiiiiifiifif'] != 'undefined', 'missing Wasm export: dynCall_fiiiiiifiifif');
-  dynCall_fiiiiiifiifif = dynCalls['fiiiiiifiifif'] = createExportWrapper('dynCall_fiiiiiifiifif', 13);
-  assert(typeof wasmExports['dynCall_fiiiiiifiiiif'] != 'undefined', 'missing Wasm export: dynCall_fiiiiiifiiiif');
-  dynCall_fiiiiiifiiiif = dynCalls['fiiiiiifiiiif'] = createExportWrapper('dynCall_fiiiiiifiiiif', 13);
-  assert(typeof wasmExports['dynCall_vifiiii'] != 'undefined', 'missing Wasm export: dynCall_vifiiii');
-  dynCall_vifiiii = dynCalls['vifiiii'] = createExportWrapper('dynCall_vifiiii', 7);
-  assert(typeof wasmExports['dynCall_iifiiiijii'] != 'undefined', 'missing Wasm export: dynCall_iifiiiijii');
-  dynCall_iifiiiijii = dynCalls['iifiiiijii'] = createExportWrapper('dynCall_iifiiiijii', 11);
-  assert(typeof wasmExports['dynCall_vifif'] != 'undefined', 'missing Wasm export: dynCall_vifif');
-  dynCall_vifif = dynCalls['vifif'] = createExportWrapper('dynCall_vifif', 5);
-  assert(typeof wasmExports['dynCall_vifijii'] != 'undefined', 'missing Wasm export: dynCall_vifijii');
-  dynCall_vifijii = dynCalls['vifijii'] = createExportWrapper('dynCall_vifijii', 8);
-  assert(typeof wasmExports['dynCall_iiiifffiii'] != 'undefined', 'missing Wasm export: dynCall_iiiifffiii');
-  dynCall_iiiifffiii = dynCalls['iiiifffiii'] = createExportWrapper('dynCall_iiiifffiii', 10);
-  assert(typeof wasmExports['dynCall_iiiifffffi'] != 'undefined', 'missing Wasm export: dynCall_iiiifffffi');
-  dynCall_iiiifffffi = dynCalls['iiiifffffi'] = createExportWrapper('dynCall_iiiifffffi', 10);
-  assert(typeof wasmExports['dynCall_viffiiiif'] != 'undefined', 'missing Wasm export: dynCall_viffiiiif');
-  dynCall_viffiiiif = dynCalls['viffiiiif'] = createExportWrapper('dynCall_viffiiiif', 9);
-  assert(typeof wasmExports['dynCall_viffiifffffiii'] != 'undefined', 'missing Wasm export: dynCall_viffiifffffiii');
-  dynCall_viffiifffffiii = dynCalls['viffiifffffiii'] = createExportWrapper('dynCall_viffiifffffiii', 14);
-  assert(typeof wasmExports['dynCall_viffffiifffiiiiif'] != 'undefined', 'missing Wasm export: dynCall_viffffiifffiiiiif');
-  dynCall_viffffiifffiiiiif = dynCalls['viffffiifffiiiiif'] = createExportWrapper('dynCall_viffffiifffiiiiif', 17);
-  assert(typeof wasmExports['dynCall_iiiifffffii'] != 'undefined', 'missing Wasm export: dynCall_iiiifffffii');
-  dynCall_iiiifffffii = dynCalls['iiiifffffii'] = createExportWrapper('dynCall_iiiifffffii', 11);
-  assert(typeof wasmExports['dynCall_viiiiiiiiiiifii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiiiiifii');
-  dynCall_viiiiiiiiiiifii = dynCalls['viiiiiiiiiiifii'] = createExportWrapper('dynCall_viiiiiiiiiiifii', 15);
-  assert(typeof wasmExports['dynCall_iiiifiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiiifiiiii');
-  dynCall_iiiifiiiii = dynCalls['iiiifiiiii'] = createExportWrapper('dynCall_iiiifiiiii', 10);
-  assert(typeof wasmExports['dynCall_iiiiifiiiiif'] != 'undefined', 'missing Wasm export: dynCall_iiiiifiiiiif');
-  dynCall_iiiiifiiiiif = dynCalls['iiiiifiiiiif'] = createExportWrapper('dynCall_iiiiifiiiiif', 12);
-  assert(typeof wasmExports['dynCall_viifffi'] != 'undefined', 'missing Wasm export: dynCall_viifffi');
-  dynCall_viifffi = dynCalls['viifffi'] = createExportWrapper('dynCall_viifffi', 7);
-  assert(typeof wasmExports['dynCall_viiifiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiifiiiii');
-  dynCall_viiifiiiii = dynCalls['viiifiiiii'] = createExportWrapper('dynCall_viiifiiiii', 10);
-  assert(typeof wasmExports['dynCall_viiiifiiiiif'] != 'undefined', 'missing Wasm export: dynCall_viiiifiiiiif');
-  dynCall_viiiifiiiiif = dynCalls['viiiifiiiiif'] = createExportWrapper('dynCall_viiiifiiiiif', 12);
-  assert(typeof wasmExports['dynCall_iifff'] != 'undefined', 'missing Wasm export: dynCall_iifff');
-  dynCall_iifff = dynCalls['iifff'] = createExportWrapper('dynCall_iifff', 5);
-  assert(typeof wasmExports['dynCall_viijijj'] != 'undefined', 'missing Wasm export: dynCall_viijijj');
-  dynCall_viijijj = dynCalls['viijijj'] = createExportWrapper('dynCall_viijijj', 10);
-  assert(typeof wasmExports['dynCall_viijj'] != 'undefined', 'missing Wasm export: dynCall_viijj');
-  dynCall_viijj = dynCalls['viijj'] = createExportWrapper('dynCall_viijj', 7);
-  assert(typeof wasmExports['dynCall_viiiij'] != 'undefined', 'missing Wasm export: dynCall_viiiij');
-  dynCall_viiiij = dynCalls['viiiij'] = createExportWrapper('dynCall_viiiij', 7);
-  assert(typeof wasmExports['dynCall_viffffffffffffiiii'] != 'undefined', 'missing Wasm export: dynCall_viffffffffffffiiii');
-  dynCall_viffffffffffffiiii = dynCalls['viffffffffffffiiii'] = createExportWrapper('dynCall_viffffffffffffiiii', 18);
-  assert(typeof wasmExports['dynCall_viiiffii'] != 'undefined', 'missing Wasm export: dynCall_viiiffii');
-  dynCall_viiiffii = dynCalls['viiiffii'] = createExportWrapper('dynCall_viiiffii', 8);
-  assert(typeof wasmExports['dynCall_iif'] != 'undefined', 'missing Wasm export: dynCall_iif');
-  dynCall_iif = dynCalls['iif'] = createExportWrapper('dynCall_iif', 3);
-  assert(typeof wasmExports['dynCall_viiidd'] != 'undefined', 'missing Wasm export: dynCall_viiidd');
-  dynCall_viiidd = dynCalls['viiidd'] = createExportWrapper('dynCall_viiidd', 6);
-  assert(typeof wasmExports['dynCall_iiiiiff'] != 'undefined', 'missing Wasm export: dynCall_iiiiiff');
-  dynCall_iiiiiff = dynCalls['iiiiiff'] = createExportWrapper('dynCall_iiiiiff', 7);
-  assert(typeof wasmExports['dynCall_vd'] != 'undefined', 'missing Wasm export: dynCall_vd');
-  dynCall_vd = dynCalls['vd'] = createExportWrapper('dynCall_vd', 2);
-  assert(typeof wasmExports['dynCall_iiiji'] != 'undefined', 'missing Wasm export: dynCall_iiiji');
-  dynCall_iiiji = dynCalls['iiiji'] = createExportWrapper('dynCall_iiiji', 6);
-  assert(typeof wasmExports['dynCall_vjii'] != 'undefined', 'missing Wasm export: dynCall_vjii');
-  dynCall_vjii = dynCalls['vjii'] = createExportWrapper('dynCall_vjii', 5);
-  assert(typeof wasmExports['dynCall_vjiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_vjiiiiiii');
-  dynCall_vjiiiiiii = dynCalls['vjiiiiiii'] = createExportWrapper('dynCall_vjiiiiiii', 10);
-  assert(typeof wasmExports['dynCall_ij'] != 'undefined', 'missing Wasm export: dynCall_ij');
-  dynCall_ij = dynCalls['ij'] = createExportWrapper('dynCall_ij', 3);
-  assert(typeof wasmExports['dynCall_viiffffffffi'] != 'undefined', 'missing Wasm export: dynCall_viiffffffffi');
-  dynCall_viiffffffffi = dynCalls['viiffffffffi'] = createExportWrapper('dynCall_viiffffffffi', 12);
   assert(typeof wasmExports['dynCall_iiddi'] != 'undefined', 'missing Wasm export: dynCall_iiddi');
   dynCall_iiddi = dynCalls['iiddi'] = createExportWrapper('dynCall_iiddi', 5);
   assert(typeof wasmExports['dynCall_iijji'] != 'undefined', 'missing Wasm export: dynCall_iijji');
   dynCall_iijji = dynCalls['iijji'] = createExportWrapper('dynCall_iijji', 7);
+  assert(typeof wasmExports['dynCall_iiiijii'] != 'undefined', 'missing Wasm export: dynCall_iiiijii');
+  dynCall_iiiijii = dynCalls['iiiijii'] = createExportWrapper('dynCall_iiiijii', 8);
+  assert(typeof wasmExports['dynCall_iidi'] != 'undefined', 'missing Wasm export: dynCall_iidi');
+  dynCall_iidi = dynCalls['iidi'] = createExportWrapper('dynCall_iidi', 4);
+  assert(typeof wasmExports['dynCall_fifi'] != 'undefined', 'missing Wasm export: dynCall_fifi');
+  dynCall_fifi = dynCalls['fifi'] = createExportWrapper('dynCall_fifi', 4);
+  assert(typeof wasmExports['dynCall_vijiii'] != 'undefined', 'missing Wasm export: dynCall_vijiii');
+  dynCall_vijiii = dynCalls['vijiii'] = createExportWrapper('dynCall_vijiii', 7);
   assert(typeof wasmExports['dynCall_vjjjiiii'] != 'undefined', 'missing Wasm export: dynCall_vjjjiiii');
   dynCall_vjjjiiii = dynCalls['vjjjiiii'] = createExportWrapper('dynCall_vjjjiiii', 11);
   assert(typeof wasmExports['dynCall_vjiiiii'] != 'undefined', 'missing Wasm export: dynCall_vjiiiii');
@@ -20282,6 +18682,10 @@ function assignWasmExports(wasmExports) {
   dynCall_jiiiii = dynCalls['jiiiii'] = createExportWrapper('dynCall_jiiiii', 6);
   assert(typeof wasmExports['dynCall_diiiii'] != 'undefined', 'missing Wasm export: dynCall_diiiii');
   dynCall_diiiii = dynCalls['diiiii'] = createExportWrapper('dynCall_diiiii', 6);
+  assert(typeof wasmExports['dynCall_viifii'] != 'undefined', 'missing Wasm export: dynCall_viifii');
+  dynCall_viifii = dynCalls['viifii'] = createExportWrapper('dynCall_viifii', 6);
+  assert(typeof wasmExports['dynCall_viidii'] != 'undefined', 'missing Wasm export: dynCall_viidii');
+  dynCall_viidii = dynCalls['viidii'] = createExportWrapper('dynCall_viidii', 6);
   assert(typeof wasmExports['dynCall_ifi'] != 'undefined', 'missing Wasm export: dynCall_ifi');
   dynCall_ifi = dynCalls['ifi'] = createExportWrapper('dynCall_ifi', 3);
   assert(typeof wasmExports['dynCall_idi'] != 'undefined', 'missing Wasm export: dynCall_idi');
@@ -20302,6 +18706,12 @@ function assignWasmExports(wasmExports) {
   dynCall_fifffi = dynCalls['fifffi'] = createExportWrapper('dynCall_fifffi', 6);
   assert(typeof wasmExports['dynCall_fiffffi'] != 'undefined', 'missing Wasm export: dynCall_fiffffi');
   dynCall_fiffffi = dynCalls['fiffffi'] = createExportWrapper('dynCall_fiffffi', 7);
+  assert(typeof wasmExports['dynCall_viiiiifi'] != 'undefined', 'missing Wasm export: dynCall_viiiiifi');
+  dynCall_viiiiifi = dynCalls['viiiiifi'] = createExportWrapper('dynCall_viiiiifi', 8);
+  assert(typeof wasmExports['dynCall_viiifi'] != 'undefined', 'missing Wasm export: dynCall_viiifi');
+  dynCall_viiifi = dynCalls['viiifi'] = createExportWrapper('dynCall_viiifi', 6);
+  assert(typeof wasmExports['dynCall_iiiji'] != 'undefined', 'missing Wasm export: dynCall_iiiji');
+  dynCall_iiiji = dynCalls['iiiji'] = createExportWrapper('dynCall_iiiji', 6);
   assert(typeof wasmExports['dynCall_viiiiiiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiiiiiiii');
   dynCall_viiiiiiiiiiiiii = dynCalls['viiiiiiiiiiiiii'] = createExportWrapper('dynCall_viiiiiiiiiiiiii', 15);
   assert(typeof wasmExports['dynCall_iiiiji'] != 'undefined', 'missing Wasm export: dynCall_iiiiji');
@@ -20316,6 +18726,12 @@ function assignWasmExports(wasmExports) {
   dynCall_viiiiji = dynCalls['viiiiji'] = createExportWrapper('dynCall_viiiiji', 8);
   assert(typeof wasmExports['dynCall_ijjiiii'] != 'undefined', 'missing Wasm export: dynCall_ijjiiii');
   dynCall_ijjiiii = dynCalls['ijjiiii'] = createExportWrapper('dynCall_ijjiiii', 9);
+  assert(typeof wasmExports['dynCall_iiijji'] != 'undefined', 'missing Wasm export: dynCall_iiijji');
+  dynCall_iiijji = dynCalls['iiijji'] = createExportWrapper('dynCall_iiijji', 8);
+  assert(typeof wasmExports['dynCall_viifffi'] != 'undefined', 'missing Wasm export: dynCall_viifffi');
+  dynCall_viifffi = dynCalls['viifffi'] = createExportWrapper('dynCall_viifffi', 7);
+  assert(typeof wasmExports['dynCall_jjii'] != 'undefined', 'missing Wasm export: dynCall_jjii');
+  dynCall_jjii = dynCalls['jjii'] = createExportWrapper('dynCall_jjii', 5);
   assert(typeof wasmExports['dynCall_jji'] != 'undefined', 'missing Wasm export: dynCall_jji');
   dynCall_jji = dynCalls['jji'] = createExportWrapper('dynCall_jji', 4);
   assert(typeof wasmExports['dynCall_fji'] != 'undefined', 'missing Wasm export: dynCall_fji');
@@ -20326,10 +18742,18 @@ function assignWasmExports(wasmExports) {
   dynCall_ijjiii = dynCalls['ijjiii'] = createExportWrapper('dynCall_ijjiii', 8);
   assert(typeof wasmExports['dynCall_ijiiii'] != 'undefined', 'missing Wasm export: dynCall_ijiiii');
   dynCall_ijiiii = dynCalls['ijiiii'] = createExportWrapper('dynCall_ijiiii', 7);
+  assert(typeof wasmExports['dynCall_ijiiiii'] != 'undefined', 'missing Wasm export: dynCall_ijiiiii');
+  dynCall_ijiiiii = dynCalls['ijiiiii'] = createExportWrapper('dynCall_ijiiiii', 8);
+  assert(typeof wasmExports['dynCall_ijiii'] != 'undefined', 'missing Wasm export: dynCall_ijiii');
+  dynCall_ijiii = dynCalls['ijiii'] = createExportWrapper('dynCall_ijiii', 6);
   assert(typeof wasmExports['dynCall_iiiifiiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiiifiiiiii');
   dynCall_iiiifiiiiii = dynCalls['iiiifiiiiii'] = createExportWrapper('dynCall_iiiifiiiiii', 11);
+  assert(typeof wasmExports['dynCall_iiiifiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiiifiiiii');
+  dynCall_iiiifiiiii = dynCalls['iiiifiiiii'] = createExportWrapper('dynCall_iiiifiiiii', 10);
   assert(typeof wasmExports['dynCall_iiiifiiii'] != 'undefined', 'missing Wasm export: dynCall_iiiifiiii');
   dynCall_iiiifiiii = dynCalls['iiiifiiii'] = createExportWrapper('dynCall_iiiifiiii', 9);
+  assert(typeof wasmExports['dynCall_iiiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiiifiii');
+  dynCall_iiiifiii = dynCalls['iiiifiii'] = createExportWrapper('dynCall_iiiifiii', 8);
   assert(typeof wasmExports['dynCall_vijji'] != 'undefined', 'missing Wasm export: dynCall_vijji');
   dynCall_vijji = dynCalls['vijji'] = createExportWrapper('dynCall_vijji', 7);
   assert(typeof wasmExports['dynCall_viffffi'] != 'undefined', 'missing Wasm export: dynCall_viffffi');
@@ -20340,6 +18764,8 @@ function assignWasmExports(wasmExports) {
   dynCall_vffffi = dynCalls['vffffi'] = createExportWrapper('dynCall_vffffi', 6);
   assert(typeof wasmExports['dynCall_viiiiffi'] != 'undefined', 'missing Wasm export: dynCall_viiiiffi');
   dynCall_viiiiffi = dynCalls['viiiiffi'] = createExportWrapper('dynCall_viiiiffi', 8);
+  assert(typeof wasmExports['dynCall_viiiffii'] != 'undefined', 'missing Wasm export: dynCall_viiiffii');
+  dynCall_viiiffii = dynCalls['viiiffii'] = createExportWrapper('dynCall_viiiffii', 8);
   assert(typeof wasmExports['dynCall_iffi'] != 'undefined', 'missing Wasm export: dynCall_iffi');
   dynCall_iffi = dynCalls['iffi'] = createExportWrapper('dynCall_iffi', 4);
   assert(typeof wasmExports['dynCall_fffifffi'] != 'undefined', 'missing Wasm export: dynCall_fffifffi');
@@ -20354,6 +18780,8 @@ function assignWasmExports(wasmExports) {
   dynCall_vjiiii = dynCalls['vjiiii'] = createExportWrapper('dynCall_vjiiii', 7);
   assert(typeof wasmExports['dynCall_vijjii'] != 'undefined', 'missing Wasm export: dynCall_vijjii');
   dynCall_vijjii = dynCalls['vijjii'] = createExportWrapper('dynCall_vijjii', 8);
+  assert(typeof wasmExports['dynCall_vjji'] != 'undefined', 'missing Wasm export: dynCall_vjji');
+  dynCall_vjji = dynCalls['vjji'] = createExportWrapper('dynCall_vjji', 6);
   assert(typeof wasmExports['dynCall_viiiiiiiijijiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiijijiiiii');
   dynCall_viiiiiiiijijiiiii = dynCalls['viiiiiiiijijiiiii'] = createExportWrapper('dynCall_viiiiiiiijijiiiii', 19);
   assert(typeof wasmExports['dynCall_fifffiii'] != 'undefined', 'missing Wasm export: dynCall_fifffiii');
@@ -20378,6 +18806,8 @@ function assignWasmExports(wasmExports) {
   dynCall_vijiiii = dynCalls['vijiiii'] = createExportWrapper('dynCall_vijiiii', 8);
   assert(typeof wasmExports['dynCall_viiiifiii'] != 'undefined', 'missing Wasm export: dynCall_viiiifiii');
   dynCall_viiiifiii = dynCalls['viiiifiii'] = createExportWrapper('dynCall_viiiifiii', 9);
+  assert(typeof wasmExports['dynCall_viiifii'] != 'undefined', 'missing Wasm export: dynCall_viiifii');
+  dynCall_viiifii = dynCalls['viiifii'] = createExportWrapper('dynCall_viiifii', 7);
   assert(typeof wasmExports['dynCall_iiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiifiii');
   dynCall_iiifiii = dynCalls['iiifiii'] = createExportWrapper('dynCall_iiifiii', 7);
   assert(typeof wasmExports['dynCall_viiifiii'] != 'undefined', 'missing Wasm export: dynCall_viiifiii');
@@ -20420,6 +18850,8 @@ function assignWasmExports(wasmExports) {
   dynCall_iiffiii = dynCalls['iiffiii'] = createExportWrapper('dynCall_iiffiii', 7);
   assert(typeof wasmExports['dynCall_viifiiii'] != 'undefined', 'missing Wasm export: dynCall_viifiiii');
   dynCall_viifiiii = dynCalls['viifiiii'] = createExportWrapper('dynCall_viifiiii', 8);
+  assert(typeof wasmExports['dynCall_iiiiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiifiii');
+  dynCall_iiiiifiii = dynCalls['iiiiifiii'] = createExportWrapper('dynCall_iiiiifiii', 9);
   assert(typeof wasmExports['dynCall_iiifiiii'] != 'undefined', 'missing Wasm export: dynCall_iiifiiii');
   dynCall_iiifiiii = dynCalls['iiifiiii'] = createExportWrapper('dynCall_iiifiiii', 8);
   assert(typeof wasmExports['dynCall_iiififiiii'] != 'undefined', 'missing Wasm export: dynCall_iiififiiii');
@@ -20484,6 +18916,8 @@ function assignWasmExports(wasmExports) {
   dynCall_viiifififi = dynCalls['viiifififi'] = createExportWrapper('dynCall_viiifififi', 10);
   assert(typeof wasmExports['dynCall_ijii'] != 'undefined', 'missing Wasm export: dynCall_ijii');
   dynCall_ijii = dynCalls['ijii'] = createExportWrapper('dynCall_ijii', 5);
+  assert(typeof wasmExports['dynCall_vjii'] != 'undefined', 'missing Wasm export: dynCall_vjii');
+  dynCall_vjii = dynCalls['vjii'] = createExportWrapper('dynCall_vjii', 5);
   assert(typeof wasmExports['dynCall_iijjjiii'] != 'undefined', 'missing Wasm export: dynCall_iijjjiii');
   dynCall_iijjjiii = dynCalls['iijjjiii'] = createExportWrapper('dynCall_iijjjiii', 11);
   assert(typeof wasmExports['dynCall_viiiiiffi'] != 'undefined', 'missing Wasm export: dynCall_viiiiiffi');
@@ -20498,6 +18932,8 @@ function assignWasmExports(wasmExports) {
   dynCall_fifii = dynCalls['fifii'] = createExportWrapper('dynCall_fifii', 5);
   assert(typeof wasmExports['dynCall_vifffii'] != 'undefined', 'missing Wasm export: dynCall_vifffii');
   dynCall_vifffii = dynCalls['vifffii'] = createExportWrapper('dynCall_vifffii', 7);
+  assert(typeof wasmExports['dynCall_viiiffi'] != 'undefined', 'missing Wasm export: dynCall_viiiffi');
+  dynCall_viiiffi = dynCalls['viiiffi'] = createExportWrapper('dynCall_viiiffi', 7);
   assert(typeof wasmExports['dynCall_viiifffi'] != 'undefined', 'missing Wasm export: dynCall_viiifffi');
   dynCall_viiifffi = dynCalls['viiifffi'] = createExportWrapper('dynCall_viiifffi', 8);
   assert(typeof wasmExports['dynCall_fiifii'] != 'undefined', 'missing Wasm export: dynCall_fiifii');
@@ -20512,6 +18948,8 @@ function assignWasmExports(wasmExports) {
   dynCall_diiii = dynCalls['diiii'] = createExportWrapper('dynCall_diiii', 5);
   assert(typeof wasmExports['dynCall_viiidjii'] != 'undefined', 'missing Wasm export: dynCall_viiidjii');
   dynCall_viiidjii = dynCalls['viiidjii'] = createExportWrapper('dynCall_viiidjii', 9);
+  assert(typeof wasmExports['dynCall_iidii'] != 'undefined', 'missing Wasm export: dynCall_iidii');
+  dynCall_iidii = dynCalls['iidii'] = createExportWrapper('dynCall_iidii', 5);
   assert(typeof wasmExports['dynCall_viijijji'] != 'undefined', 'missing Wasm export: dynCall_viijijji');
   dynCall_viijijji = dynCalls['viijijji'] = createExportWrapper('dynCall_viijijji', 11);
   assert(typeof wasmExports['dynCall_vijijji'] != 'undefined', 'missing Wasm export: dynCall_vijijji');
@@ -20526,10 +18964,18 @@ function assignWasmExports(wasmExports) {
   dynCall_vifdi = dynCalls['vifdi'] = createExportWrapper('dynCall_vifdi', 5);
   assert(typeof wasmExports['dynCall_viijiii'] != 'undefined', 'missing Wasm export: dynCall_viijiii');
   dynCall_viijiii = dynCalls['viijiii'] = createExportWrapper('dynCall_viijiii', 8);
+  assert(typeof wasmExports['dynCall_viiffffi'] != 'undefined', 'missing Wasm export: dynCall_viiffffi');
+  dynCall_viiffffi = dynCalls['viiffffi'] = createExportWrapper('dynCall_viiffffi', 8);
   assert(typeof wasmExports['dynCall_viifffffi'] != 'undefined', 'missing Wasm export: dynCall_viifffffi');
   dynCall_viifffffi = dynCalls['viifffffi'] = createExportWrapper('dynCall_viifffffi', 9);
+  assert(typeof wasmExports['dynCall_viiffffffi'] != 'undefined', 'missing Wasm export: dynCall_viiffffffi');
+  dynCall_viiffffffi = dynCalls['viiffffffi'] = createExportWrapper('dynCall_viiffffffi', 10);
   assert(typeof wasmExports['dynCall_viifffffffi'] != 'undefined', 'missing Wasm export: dynCall_viifffffffi');
   dynCall_viifffffffi = dynCalls['viifffffffi'] = createExportWrapper('dynCall_viifffffffi', 11);
+  assert(typeof wasmExports['dynCall_viiffffffffi'] != 'undefined', 'missing Wasm export: dynCall_viiffffffffi');
+  dynCall_viiffffffffi = dynCalls['viiffffffffi'] = createExportWrapper('dynCall_viiffffffffi', 12);
+  assert(typeof wasmExports['dynCall_vifiiii'] != 'undefined', 'missing Wasm export: dynCall_vifiiii');
+  dynCall_vifiiii = dynCalls['vifiiii'] = createExportWrapper('dynCall_vifiiii', 7);
   assert(typeof wasmExports['dynCall_vidiii'] != 'undefined', 'missing Wasm export: dynCall_vidiii');
   dynCall_vidiii = dynCalls['vidiii'] = createExportWrapper('dynCall_vidiii', 6);
   assert(typeof wasmExports['dynCall_viifffffffiii'] != 'undefined', 'missing Wasm export: dynCall_viifffffffiii');
@@ -20546,6 +18992,8 @@ function assignWasmExports(wasmExports) {
   dynCall_jiiiiiiii = dynCalls['jiiiiiiii'] = createExportWrapper('dynCall_jiiiiiiii', 9);
   assert(typeof wasmExports['dynCall_vijiiiii'] != 'undefined', 'missing Wasm export: dynCall_vijiiiii');
   dynCall_vijiiiii = dynCalls['vijiiiii'] = createExportWrapper('dynCall_vijiiiii', 9);
+  assert(typeof wasmExports['dynCall_ijjiiiii'] != 'undefined', 'missing Wasm export: dynCall_ijjiiiii');
+  dynCall_ijjiiiii = dynCalls['ijjiiiii'] = createExportWrapper('dynCall_ijjiiiii', 10);
   assert(typeof wasmExports['dynCall_ijjii'] != 'undefined', 'missing Wasm export: dynCall_ijjii');
   dynCall_ijjii = dynCalls['ijjii'] = createExportWrapper('dynCall_ijjii', 7);
   assert(typeof wasmExports['dynCall_vijiiiiii'] != 'undefined', 'missing Wasm export: dynCall_vijiiiiii');
@@ -20554,6 +19002,8 @@ function assignWasmExports(wasmExports) {
   dynCall_viijjiii = dynCalls['viijjiii'] = createExportWrapper('dynCall_viijjiii', 10);
   assert(typeof wasmExports['dynCall_vijjiii'] != 'undefined', 'missing Wasm export: dynCall_vijjiii');
   dynCall_vijjiii = dynCalls['vijjiii'] = createExportWrapper('dynCall_vijjiii', 9);
+  assert(typeof wasmExports['dynCall_viijjji'] != 'undefined', 'missing Wasm export: dynCall_viijjji');
+  dynCall_viijjji = dynCalls['viijjji'] = createExportWrapper('dynCall_viijjji', 10);
   assert(typeof wasmExports['dynCall_vijjji'] != 'undefined', 'missing Wasm export: dynCall_vijjji');
   dynCall_vijjji = dynCalls['vijjji'] = createExportWrapper('dynCall_vijjji', 9);
   assert(typeof wasmExports['dynCall_viiiiiijji'] != 'undefined', 'missing Wasm export: dynCall_viiiiiijji');
@@ -20572,10 +19022,6 @@ function assignWasmExports(wasmExports) {
   dynCall_ijjjjii = dynCalls['ijjjjii'] = createExportWrapper('dynCall_ijjjjii', 11);
   assert(typeof wasmExports['dynCall_ijjjiiiii'] != 'undefined', 'missing Wasm export: dynCall_ijjjiiiii');
   dynCall_ijjjiiiii = dynCalls['ijjjiiiii'] = createExportWrapper('dynCall_ijjjiiiii', 12);
-  assert(typeof wasmExports['dynCall_viffffffffi'] != 'undefined', 'missing Wasm export: dynCall_viffffffffi');
-  dynCall_viffffffffi = dynCalls['viffffffffi'] = createExportWrapper('dynCall_viffffffffi', 11);
-  assert(typeof wasmExports['dynCall_iiiffffffffiii'] != 'undefined', 'missing Wasm export: dynCall_iiiffffffffiii');
-  dynCall_iiiffffffffiii = dynCalls['iiiffffffffiii'] = createExportWrapper('dynCall_iiiffffffffiii', 14);
   assert(typeof wasmExports['dynCall_jjiiii'] != 'undefined', 'missing Wasm export: dynCall_jjiiii');
   dynCall_jjiiii = dynCalls['jjiiii'] = createExportWrapper('dynCall_jjiiii', 7);
   assert(typeof wasmExports['dynCall_idiiii'] != 'undefined', 'missing Wasm export: dynCall_idiiii');
@@ -20688,10 +19134,12 @@ function assignWasmExports(wasmExports) {
   dynCall_jiiiiiiiii = dynCalls['jiiiiiiiii'] = createExportWrapper('dynCall_jiiiiiiiii', 10);
   assert(typeof wasmExports['dynCall_jiiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_jiiiiiiiiii');
   dynCall_jiiiiiiiiii = dynCalls['jiiiiiiiiii'] = createExportWrapper('dynCall_jiiiiiiiiii', 11);
+  assert(typeof wasmExports['dynCall_fiff'] != 'undefined', 'missing Wasm export: dynCall_fiff');
+  dynCall_fiff = dynCalls['fiff'] = createExportWrapper('dynCall_fiff', 4);
   assert(typeof wasmExports['dynCall_vififiii'] != 'undefined', 'missing Wasm export: dynCall_vififiii');
   dynCall_vififiii = dynCalls['vififiii'] = createExportWrapper('dynCall_vififiii', 8);
-  assert(typeof wasmExports['dynCall_viffffffff'] != 'undefined', 'missing Wasm export: dynCall_viffffffff');
-  dynCall_viffffffff = dynCalls['viffffffff'] = createExportWrapper('dynCall_viffffffff', 10);
+  assert(typeof wasmExports['dynCall_vij'] != 'undefined', 'missing Wasm export: dynCall_vij');
+  dynCall_vij = dynCalls['vij'] = createExportWrapper('dynCall_vij', 4);
   assert(typeof wasmExports['dynCall_iiff'] != 'undefined', 'missing Wasm export: dynCall_iiff');
   dynCall_iiff = dynCalls['iiff'] = createExportWrapper('dynCall_iiff', 4);
   assert(typeof wasmExports['dynCall_iiiiifii'] != 'undefined', 'missing Wasm export: dynCall_iiiiifii');
@@ -20734,6 +19182,144 @@ function assignWasmExports(wasmExports) {
   dynCall_ijjiiiiii = dynCalls['ijjiiiiii'] = createExportWrapper('dynCall_ijjiiiiii', 11);
   assert(typeof wasmExports['dynCall_vdi'] != 'undefined', 'missing Wasm export: dynCall_vdi');
   dynCall_vdi = dynCalls['vdi'] = createExportWrapper('dynCall_vdi', 3);
+  assert(typeof wasmExports['dynCall_iiiijiii'] != 'undefined', 'missing Wasm export: dynCall_iiiijiii');
+  dynCall_iiiijiii = dynCalls['iiiijiii'] = createExportWrapper('dynCall_iiiijiii', 9);
+  assert(typeof wasmExports['dynCall_iiiij'] != 'undefined', 'missing Wasm export: dynCall_iiiij');
+  dynCall_iiiij = dynCalls['iiiij'] = createExportWrapper('dynCall_iiiij', 6);
+  assert(typeof wasmExports['dynCall_jiiji'] != 'undefined', 'missing Wasm export: dynCall_jiiji');
+  dynCall_jiiji = dynCalls['jiiji'] = createExportWrapper('dynCall_jiiji', 6);
+  assert(typeof wasmExports['dynCall_fff'] != 'undefined', 'missing Wasm export: dynCall_fff');
+  dynCall_fff = dynCalls['fff'] = createExportWrapper('dynCall_fff', 3);
+  assert(typeof wasmExports['dynCall_vif'] != 'undefined', 'missing Wasm export: dynCall_vif');
+  dynCall_vif = dynCalls['vif'] = createExportWrapper('dynCall_vif', 3);
+  assert(typeof wasmExports['dynCall_viif'] != 'undefined', 'missing Wasm export: dynCall_viif');
+  dynCall_viif = dynCalls['viif'] = createExportWrapper('dynCall_viif', 4);
+  assert(typeof wasmExports['dynCall_viij'] != 'undefined', 'missing Wasm export: dynCall_viij');
+  dynCall_viij = dynCalls['viij'] = createExportWrapper('dynCall_viij', 5);
+  assert(typeof wasmExports['dynCall_ijj'] != 'undefined', 'missing Wasm export: dynCall_ijj');
+  dynCall_ijj = dynCalls['ijj'] = createExportWrapper('dynCall_ijj', 5);
+  assert(typeof wasmExports['dynCall_vj'] != 'undefined', 'missing Wasm export: dynCall_vj');
+  dynCall_vj = dynCalls['vj'] = createExportWrapper('dynCall_vj', 3);
+  assert(typeof wasmExports['dynCall_viffff'] != 'undefined', 'missing Wasm export: dynCall_viffff');
+  dynCall_viffff = dynCalls['viffff'] = createExportWrapper('dynCall_viffff', 6);
+  assert(typeof wasmExports['dynCall_viiidd'] != 'undefined', 'missing Wasm export: dynCall_viiidd');
+  dynCall_viiidd = dynCalls['viiidd'] = createExportWrapper('dynCall_viiidd', 6);
+  assert(typeof wasmExports['dynCall_viiiiiji'] != 'undefined', 'missing Wasm export: dynCall_viiiiiji');
+  dynCall_viiiiiji = dynCalls['viiiiiji'] = createExportWrapper('dynCall_viiiiiji', 9);
+  assert(typeof wasmExports['dynCall_viiiiiif'] != 'undefined', 'missing Wasm export: dynCall_viiiiiif');
+  dynCall_viiiiiif = dynCalls['viiiiiif'] = createExportWrapper('dynCall_viiiiiif', 8);
+  assert(typeof wasmExports['dynCall_iiijiiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_iiijiiiiiiiiii');
+  dynCall_iiijiiiiiiiiii = dynCalls['iiijiiiiiiiiii'] = createExportWrapper('dynCall_iiijiiiiiiiiii', 15);
+  assert(typeof wasmExports['dynCall_viiiiif'] != 'undefined', 'missing Wasm export: dynCall_viiiiif');
+  dynCall_viiiiif = dynCalls['viiiiif'] = createExportWrapper('dynCall_viiiiif', 7);
+  assert(typeof wasmExports['dynCall_viiff'] != 'undefined', 'missing Wasm export: dynCall_viiff');
+  dynCall_viiff = dynCalls['viiff'] = createExportWrapper('dynCall_viiff', 5);
+  assert(typeof wasmExports['dynCall_viiiiiiiiiiiiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiiiiiiiiiiii');
+  dynCall_viiiiiiiiiiiiiiiiii = dynCalls['viiiiiiiiiiiiiiiiii'] = createExportWrapper('dynCall_viiiiiiiiiiiiiiiiii', 19);
+  assert(typeof wasmExports['dynCall_vifff'] != 'undefined', 'missing Wasm export: dynCall_vifff');
+  dynCall_vifff = dynCalls['vifff'] = createExportWrapper('dynCall_vifff', 5);
+  assert(typeof wasmExports['dynCall_viifff'] != 'undefined', 'missing Wasm export: dynCall_viifff');
+  dynCall_viifff = dynCalls['viifff'] = createExportWrapper('dynCall_viifff', 6);
+  assert(typeof wasmExports['dynCall_viff'] != 'undefined', 'missing Wasm export: dynCall_viff');
+  dynCall_viff = dynCalls['viff'] = createExportWrapper('dynCall_viff', 4);
+  assert(typeof wasmExports['dynCall_iiijj'] != 'undefined', 'missing Wasm export: dynCall_iiijj');
+  dynCall_iiijj = dynCalls['iiijj'] = createExportWrapper('dynCall_iiijj', 7);
+  assert(typeof wasmExports['dynCall_ij'] != 'undefined', 'missing Wasm export: dynCall_ij');
+  dynCall_ij = dynCalls['ij'] = createExportWrapper('dynCall_ij', 3);
+  assert(typeof wasmExports['dynCall_vid'] != 'undefined', 'missing Wasm export: dynCall_vid');
+  dynCall_vid = dynCalls['vid'] = createExportWrapper('dynCall_vid', 3);
+  assert(typeof wasmExports['dynCall_vjiiiiiii'] != 'undefined', 'missing Wasm export: dynCall_vjiiiiiii');
+  dynCall_vjiiiiiii = dynCalls['vjiiiiiii'] = createExportWrapper('dynCall_vjiiiiiii', 10);
+  assert(typeof wasmExports['dynCall_vf'] != 'undefined', 'missing Wasm export: dynCall_vf');
+  dynCall_vf = dynCalls['vf'] = createExportWrapper('dynCall_vf', 2);
+  assert(typeof wasmExports['dynCall_vffff'] != 'undefined', 'missing Wasm export: dynCall_vffff');
+  dynCall_vffff = dynCalls['vffff'] = createExportWrapper('dynCall_vffff', 5);
+  assert(typeof wasmExports['dynCall_vff'] != 'undefined', 'missing Wasm export: dynCall_vff');
+  dynCall_vff = dynCalls['vff'] = createExportWrapper('dynCall_vff', 3);
+  assert(typeof wasmExports['dynCall_iiij'] != 'undefined', 'missing Wasm export: dynCall_iiij');
+  dynCall_iiij = dynCalls['iiij'] = createExportWrapper('dynCall_iiij', 5);
+  assert(typeof wasmExports['dynCall_jij'] != 'undefined', 'missing Wasm export: dynCall_jij');
+  dynCall_jij = dynCalls['jij'] = createExportWrapper('dynCall_jij', 4);
+  assert(typeof wasmExports['dynCall_viiiif'] != 'undefined', 'missing Wasm export: dynCall_viiiif');
+  dynCall_viiiif = dynCalls['viiiif'] = createExportWrapper('dynCall_viiiif', 6);
+  assert(typeof wasmExports['dynCall_iiif'] != 'undefined', 'missing Wasm export: dynCall_iiif');
+  dynCall_iiif = dynCalls['iiif'] = createExportWrapper('dynCall_iiif', 4);
+  assert(typeof wasmExports['dynCall_fif'] != 'undefined', 'missing Wasm export: dynCall_fif');
+  dynCall_fif = dynCalls['fif'] = createExportWrapper('dynCall_fif', 3);
+  assert(typeof wasmExports['dynCall_iiiiiifffiiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiifffiiifiii');
+  dynCall_iiiiiifffiiifiii = dynCalls['iiiiiifffiiifiii'] = createExportWrapper('dynCall_iiiiiifffiiifiii', 16);
+  assert(typeof wasmExports['dynCall_viiiffffi'] != 'undefined', 'missing Wasm export: dynCall_viiiffffi');
+  dynCall_viiiffffi = dynCalls['viiiffffi'] = createExportWrapper('dynCall_viiiffffi', 9);
+  assert(typeof wasmExports['dynCall_viiiffffffi'] != 'undefined', 'missing Wasm export: dynCall_viiiffffffi');
+  dynCall_viiiffffffi = dynCalls['viiiffffffi'] = createExportWrapper('dynCall_viiiffffffi', 11);
+  assert(typeof wasmExports['dynCall_iiiiiiifii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiifii');
+  dynCall_iiiiiiifii = dynCalls['iiiiiiifii'] = createExportWrapper('dynCall_iiiiiiifii', 10);
+  assert(typeof wasmExports['dynCall_iijjiii'] != 'undefined', 'missing Wasm export: dynCall_iijjiii');
+  dynCall_iijjiii = dynCalls['iijjiii'] = createExportWrapper('dynCall_iijjiii', 9);
+  assert(typeof wasmExports['dynCall_vijjjii'] != 'undefined', 'missing Wasm export: dynCall_vijjjii');
+  dynCall_vijjjii = dynCalls['vijjjii'] = createExportWrapper('dynCall_vijjjii', 10);
+  assert(typeof wasmExports['dynCall_viid'] != 'undefined', 'missing Wasm export: dynCall_viid');
+  dynCall_viid = dynCalls['viid'] = createExportWrapper('dynCall_viid', 4);
+  assert(typeof wasmExports['dynCall_viiif'] != 'undefined', 'missing Wasm export: dynCall_viiif');
+  dynCall_viiif = dynCalls['viiif'] = createExportWrapper('dynCall_viiif', 5);
+  assert(typeof wasmExports['dynCall_ffjfj'] != 'undefined', 'missing Wasm export: dynCall_ffjfj');
+  dynCall_ffjfj = dynCalls['ffjfj'] = createExportWrapper('dynCall_ffjfj', 7);
+  assert(typeof wasmExports['dynCall_fiiiif'] != 'undefined', 'missing Wasm export: dynCall_fiiiif');
+  dynCall_fiiiif = dynCalls['fiiiif'] = createExportWrapper('dynCall_fiiiif', 6);
+  assert(typeof wasmExports['dynCall_iiiiiifff'] != 'undefined', 'missing Wasm export: dynCall_iiiiiifff');
+  dynCall_iiiiiifff = dynCalls['iiiiiifff'] = createExportWrapper('dynCall_iiiiiifff', 9);
+  assert(typeof wasmExports['dynCall_iiiiiifiif'] != 'undefined', 'missing Wasm export: dynCall_iiiiiifiif');
+  dynCall_iiiiiifiif = dynCalls['iiiiiifiif'] = createExportWrapper('dynCall_iiiiiifiif', 10);
+  assert(typeof wasmExports['dynCall_iiiiiifiii'] != 'undefined', 'missing Wasm export: dynCall_iiiiiifiii');
+  dynCall_iiiiiifiii = dynCalls['iiiiiifiii'] = createExportWrapper('dynCall_iiiiiifiii', 10);
+  assert(typeof wasmExports['dynCall_iiiiiiifiif'] != 'undefined', 'missing Wasm export: dynCall_iiiiiiifiif');
+  dynCall_iiiiiiifiif = dynCalls['iiiiiiifiif'] = createExportWrapper('dynCall_iiiiiiifiif', 11);
+  assert(typeof wasmExports['dynCall_fiiiiiifiifif'] != 'undefined', 'missing Wasm export: dynCall_fiiiiiifiifif');
+  dynCall_fiiiiiifiifif = dynCalls['fiiiiiifiifif'] = createExportWrapper('dynCall_fiiiiiifiifif', 13);
+  assert(typeof wasmExports['dynCall_fiiiiiifiiiif'] != 'undefined', 'missing Wasm export: dynCall_fiiiiiifiiiif');
+  dynCall_fiiiiiifiiiif = dynCalls['fiiiiiifiiiif'] = createExportWrapper('dynCall_fiiiiiifiiiif', 13);
+  assert(typeof wasmExports['dynCall_iifiiiijii'] != 'undefined', 'missing Wasm export: dynCall_iifiiiijii');
+  dynCall_iifiiiijii = dynCalls['iifiiiijii'] = createExportWrapper('dynCall_iifiiiijii', 11);
+  assert(typeof wasmExports['dynCall_vifif'] != 'undefined', 'missing Wasm export: dynCall_vifif');
+  dynCall_vifif = dynCalls['vifif'] = createExportWrapper('dynCall_vifif', 5);
+  assert(typeof wasmExports['dynCall_vifijii'] != 'undefined', 'missing Wasm export: dynCall_vifijii');
+  dynCall_vifijii = dynCalls['vifijii'] = createExportWrapper('dynCall_vifijii', 8);
+  assert(typeof wasmExports['dynCall_iiiifffiii'] != 'undefined', 'missing Wasm export: dynCall_iiiifffiii');
+  dynCall_iiiifffiii = dynCalls['iiiifffiii'] = createExportWrapper('dynCall_iiiifffiii', 10);
+  assert(typeof wasmExports['dynCall_iiiifffffi'] != 'undefined', 'missing Wasm export: dynCall_iiiifffffi');
+  dynCall_iiiifffffi = dynCalls['iiiifffffi'] = createExportWrapper('dynCall_iiiifffffi', 10);
+  assert(typeof wasmExports['dynCall_viffiiiif'] != 'undefined', 'missing Wasm export: dynCall_viffiiiif');
+  dynCall_viffiiiif = dynCalls['viffiiiif'] = createExportWrapper('dynCall_viffiiiif', 9);
+  assert(typeof wasmExports['dynCall_viffiifffffiii'] != 'undefined', 'missing Wasm export: dynCall_viffiifffffiii');
+  dynCall_viffiifffffiii = dynCalls['viffiifffffiii'] = createExportWrapper('dynCall_viffiifffffiii', 14);
+  assert(typeof wasmExports['dynCall_viffffiifffiiiiif'] != 'undefined', 'missing Wasm export: dynCall_viffffiifffiiiiif');
+  dynCall_viffffiifffiiiiif = dynCalls['viffffiifffiiiiif'] = createExportWrapper('dynCall_viffffiifffiiiiif', 17);
+  assert(typeof wasmExports['dynCall_iiiifffffii'] != 'undefined', 'missing Wasm export: dynCall_iiiifffffii');
+  dynCall_iiiifffffii = dynCalls['iiiifffffii'] = createExportWrapper('dynCall_iiiifffffii', 11);
+  assert(typeof wasmExports['dynCall_viiiiiiiiiiifii'] != 'undefined', 'missing Wasm export: dynCall_viiiiiiiiiiifii');
+  dynCall_viiiiiiiiiiifii = dynCalls['viiiiiiiiiiifii'] = createExportWrapper('dynCall_viiiiiiiiiiifii', 15);
+  assert(typeof wasmExports['dynCall_iiiiifiiiiif'] != 'undefined', 'missing Wasm export: dynCall_iiiiifiiiiif');
+  dynCall_iiiiifiiiiif = dynCalls['iiiiifiiiiif'] = createExportWrapper('dynCall_iiiiifiiiiif', 12);
+  assert(typeof wasmExports['dynCall_viiifiiiii'] != 'undefined', 'missing Wasm export: dynCall_viiifiiiii');
+  dynCall_viiifiiiii = dynCalls['viiifiiiii'] = createExportWrapper('dynCall_viiifiiiii', 10);
+  assert(typeof wasmExports['dynCall_viiiifiiiiif'] != 'undefined', 'missing Wasm export: dynCall_viiiifiiiiif');
+  dynCall_viiiifiiiiif = dynCalls['viiiifiiiiif'] = createExportWrapper('dynCall_viiiifiiiiif', 12);
+  assert(typeof wasmExports['dynCall_iifff'] != 'undefined', 'missing Wasm export: dynCall_iifff');
+  dynCall_iifff = dynCalls['iifff'] = createExportWrapper('dynCall_iifff', 5);
+  assert(typeof wasmExports['dynCall_viijijj'] != 'undefined', 'missing Wasm export: dynCall_viijijj');
+  dynCall_viijijj = dynCalls['viijijj'] = createExportWrapper('dynCall_viijijj', 10);
+  assert(typeof wasmExports['dynCall_viijj'] != 'undefined', 'missing Wasm export: dynCall_viijj');
+  dynCall_viijj = dynCalls['viijj'] = createExportWrapper('dynCall_viijj', 7);
+  assert(typeof wasmExports['dynCall_viiiij'] != 'undefined', 'missing Wasm export: dynCall_viiiij');
+  dynCall_viiiij = dynCalls['viiiij'] = createExportWrapper('dynCall_viiiij', 7);
+  assert(typeof wasmExports['dynCall_viffffffffffffiiii'] != 'undefined', 'missing Wasm export: dynCall_viffffffffffffiiii');
+  dynCall_viffffffffffffiiii = dynCalls['viffffffffffffiiii'] = createExportWrapper('dynCall_viffffffffffffiiii', 18);
+  assert(typeof wasmExports['dynCall_iif'] != 'undefined', 'missing Wasm export: dynCall_iif');
+  dynCall_iif = dynCalls['iif'] = createExportWrapper('dynCall_iif', 3);
+  assert(typeof wasmExports['dynCall_iiiiiff'] != 'undefined', 'missing Wasm export: dynCall_iiiiiff');
+  dynCall_iiiiiff = dynCalls['iiiiiff'] = createExportWrapper('dynCall_iiiiiff', 7);
+  assert(typeof wasmExports['dynCall_vd'] != 'undefined', 'missing Wasm export: dynCall_vd');
+  dynCall_vd = dynCalls['vd'] = createExportWrapper('dynCall_vd', 2);
   assert(typeof wasmExports['dynCall_f'] != 'undefined', 'missing Wasm export: dynCall_f');
   dynCall_f = dynCalls['f'] = createExportWrapper('dynCall_f', 1);
   assert(typeof wasmExports['dynCall_vfff'] != 'undefined', 'missing Wasm export: dynCall_vfff');
@@ -20760,19 +19346,9 @@ function assignWasmExports(wasmExports) {
 
 var wasmImports = {
   /** @export */
-  ControllerPulse: _ControllerPulse,
-  /** @export */
   GetJSLoadTimeInfo: _GetJSLoadTimeInfo,
   /** @export */
   GetJSMemoryInfo: _GetJSMemoryInfo,
-  /** @export */
-  InitControllersArray: _InitControllersArray,
-  /** @export */
-  InitHandsArray: _InitHandsArray,
-  /** @export */
-  InitViewerHitTestPoseArray: _InitViewerHitTestPoseArray,
-  /** @export */
-  InitXRSharedArray: _InitXRSharedArray,
   /** @export */
   JS_Accelerometer_IsRunning: _JS_Accelerometer_IsRunning,
   /** @export */
@@ -20984,12 +19560,6 @@ var wasmImports = {
   /** @export */
   JS_WebRequest_SetTimeout: _JS_WebRequest_SetTimeout,
   /** @export */
-  PreRenderSpectatorCamera: _PreRenderSpectatorCamera,
-  /** @export */
-  SetWebXREvents: _SetWebXREvents,
-  /** @export */
-  SetWebXRSettings: _SetWebXRSettings,
-  /** @export */
   SocketClose: _SocketClose,
   /** @export */
   SocketCreate: _SocketCreate,
@@ -20999,14 +19569,6 @@ var wasmImports = {
   SocketSend: _SocketSend,
   /** @export */
   SocketState: _SocketState,
-  /** @export */
-  ToggleAR: _ToggleAR,
-  /** @export */
-  ToggleVR: _ToggleVR,
-  /** @export */
-  ToggleViewerHitTest: _ToggleViewerHitTest,
-  /** @export */
-  WebXRGetViewsDataArray: _WebXRGetViewsDataArray,
   /** @export */
   __assert_fail: ___assert_fail,
   /** @export */
@@ -22186,43 +20748,21 @@ function invoke_iiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8) {
   }
 }
 
+function invoke_iiiifii(index,a1,a2,a3,a4,a5,a6) {
+  var sp = stackSave();
+  try {
+    return dynCall_iiiifii(index,a1,a2,a3,a4,a5,a6);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
 function invoke_iiiidii(index,a1,a2,a3,a4,a5,a6) {
   var sp = stackSave();
   try {
     return dynCall_iiiidii(index,a1,a2,a3,a4,a5,a6);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_vifi(index,a1,a2,a3) {
-  var sp = stackSave();
-  try {
-    dynCall_vifi(index,a1,a2,a3);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viifi(index,a1,a2,a3,a4) {
-  var sp = stackSave();
-  try {
-    dynCall_viifi(index,a1,a2,a3,a4);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_fii(index,a1,a2) {
-  var sp = stackSave();
-  try {
-    return dynCall_fii(index,a1,a2);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22263,17 +20803,6 @@ function invoke_dii(index,a1,a2) {
   }
 }
 
-function invoke_fi(index,a1) {
-  var sp = stackSave();
-  try {
-    return dynCall_fi(index,a1);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
 function invoke_iiifii(index,a1,a2,a3,a4,a5) {
   var sp = stackSave();
   try {
@@ -22285,10 +20814,10 @@ function invoke_iiifii(index,a1,a2,a3,a4,a5) {
   }
 }
 
-function invoke_viiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
+function invoke_viifi(index,a1,a2,a3,a4) {
   var sp = stackSave();
   try {
-    dynCall_viiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);
+    dynCall_viifi(index,a1,a2,a3,a4);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22296,10 +20825,10 @@ function invoke_viiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
   }
 }
 
-function invoke_iiiiiiffiiiiiiiiiffffiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21,a22,a23) {
+function invoke_fi(index,a1) {
   var sp = stackSave();
   try {
-    return dynCall_iiiiiiffiiiiiiiiiffffiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21,a22,a23);
+    return dynCall_fi(index,a1);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22307,10 +20836,10 @@ function invoke_iiiiiiffiiiiiiiiiffffiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a1
   }
 }
 
-function invoke_iiifiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10) {
+function invoke_vifi(index,a1,a2,a3) {
   var sp = stackSave();
   try {
-    return dynCall_iiifiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10);
+    dynCall_vifi(index,a1,a2,a3);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22318,10 +20847,10 @@ function invoke_iiifiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10) {
   }
 }
 
-function invoke_iiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
+function invoke_fii(index,a1,a2) {
   var sp = stackSave();
   try {
-    return dynCall_iiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9);
+    return dynCall_fii(index,a1,a2);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22373,10 +20902,43 @@ function invoke_fiiffi(index,a1,a2,a3,a4,a5) {
   }
 }
 
-function invoke_vfiii(index,a1,a2,a3,a4) {
+function invoke_iiiiiiffiiiiiiiiiffffiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21,a22,a23) {
   var sp = stackSave();
   try {
-    dynCall_vfiii(index,a1,a2,a3,a4);
+    return dynCall_iiiiiiffiiiiiiiiiffffiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21,a22,a23);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viffi(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    dynCall_viffi(index,a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
+  var sp = stackSave();
+  try {
+    dynCall_viiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiffi(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    dynCall_viiffi(index,a1,a2,a3,a4,a5);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22388,17 +20950,6 @@ function invoke_viifff(index,a1,a2,a3,a4,a5) {
   var sp = stackSave();
   try {
     dynCall_viifff(index,a1,a2,a3,a4,a5);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiiifii(index,a1,a2,a3,a4,a5,a6) {
-  var sp = stackSave();
-  try {
-    return dynCall_iiiifii(index,a1,a2,a3,a4,a5,a6);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22428,6 +20979,72 @@ function invoke_viifiii(index,a1,a2,a3,a4,a5,a6) {
   }
 }
 
+function invoke_iiifiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10) {
+  var sp = stackSave();
+  try {
+    return dynCall_iiifiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_fffi(index,a1,a2,a3) {
+  var sp = stackSave();
+  try {
+    return dynCall_fffi(index,a1,a2,a3);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
+  var sp = stackSave();
+  try {
+    return dynCall_iiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viffffffi(index,a1,a2,a3,a4,a5,a6,a7,a8) {
+  var sp = stackSave();
+  try {
+    dynCall_viffffffi(index,a1,a2,a3,a4,a5,a6,a7,a8);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_vffi(index,a1,a2,a3) {
+  var sp = stackSave();
+  try {
+    dynCall_vffi(index,a1,a2,a3);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_vfffi(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    dynCall_vfffi(index,a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
 function invoke_viiidi(index,a1,a2,a3,a4,a5) {
   var sp = stackSave();
   try {
@@ -22443,39 +21060,6 @@ function invoke_viiiifi(index,a1,a2,a3,a4,a5,a6) {
   var sp = stackSave();
   try {
     dynCall_viiiifi(index,a1,a2,a3,a4,a5,a6);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiiiiiiiiiifii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13) {
-  var sp = stackSave();
-  try {
-    return dynCall_iiiiiiiiiiifii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viffi(index,a1,a2,a3,a4) {
-  var sp = stackSave();
-  try {
-    dynCall_viffi(index,a1,a2,a3,a4);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viiffi(index,a1,a2,a3,a4,a5) {
-  var sp = stackSave();
-  try {
-    dynCall_viiffi(index,a1,a2,a3,a4,a5);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22520,6 +21104,50 @@ function invoke_vifii(index,a1,a2,a3,a4) {
   var sp = stackSave();
   try {
     dynCall_vifii(index,a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiiiiiiiiiifii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13) {
+  var sp = stackSave();
+  try {
+    return dynCall_iiiiiiiiiiifii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_vfiii(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    dynCall_vfiii(index,a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_di(index,a1) {
+  var sp = stackSave();
+  try {
+    return dynCall_di(index,a1);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiffi(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    return dynCall_iiffi(index,a1,a2,a3,a4);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22575,72 +21203,6 @@ function invoke_viiiiidi(index,a1,a2,a3,a4,a5,a6,a7) {
   var sp = stackSave();
   try {
     dynCall_viiiiidi(index,a1,a2,a3,a4,a5,a6,a7);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viffffffi(index,a1,a2,a3,a4,a5,a6,a7,a8) {
-  var sp = stackSave();
-  try {
-    dynCall_viffffffi(index,a1,a2,a3,a4,a5,a6,a7,a8);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_vffi(index,a1,a2,a3) {
-  var sp = stackSave();
-  try {
-    dynCall_vffi(index,a1,a2,a3);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_vfffi(index,a1,a2,a3,a4) {
-  var sp = stackSave();
-  try {
-    dynCall_vfffi(index,a1,a2,a3,a4);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_fffi(index,a1,a2,a3) {
-  var sp = stackSave();
-  try {
-    return dynCall_fffi(index,a1,a2,a3);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_di(index,a1) {
-  var sp = stackSave();
-  try {
-    return dynCall_di(index,a1);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiffi(index,a1,a2,a3,a4) {
-  var sp = stackSave();
-  try {
-    return dynCall_iiffi(index,a1,a2,a3,a4);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22791,10 +21353,10 @@ function invoke_iijii(index,a1,a2,a3,a4,a5) {
   }
 }
 
-function invoke_iiiijii(index,a1,a2,a3,a4,a5,a6,a7) {
+function invoke_viji(index,a1,a2,a3,a4) {
   var sp = stackSave();
   try {
-    return dynCall_iiiijii(index,a1,a2,a3,a4,a5,a6,a7);
+    dynCall_viji(index,a1,a2,a3,a4);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22813,28 +21375,6 @@ function invoke_iji(index,a1,a2,a3) {
   }
 }
 
-function invoke_iijiii(index,a1,a2,a3,a4,a5,a6) {
-  var sp = stackSave();
-  try {
-    return dynCall_iijiii(index,a1,a2,a3,a4,a5,a6);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_vijii(index,a1,a2,a3,a4,a5) {
-  var sp = stackSave();
-  try {
-    dynCall_vijii(index,a1,a2,a3,a4,a5);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
 function invoke_jiii(index,a1,a2,a3) {
   var sp = stackSave();
   try {
@@ -22846,32 +21386,10 @@ function invoke_jiii(index,a1,a2,a3) {
   }
 }
 
-function invoke_iiiiiiiiiji(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
+function invoke_viidiji(index,a1,a2,a3,a4,a5,a6,a7) {
   var sp = stackSave();
   try {
-    return dynCall_iiiiiiiiiji(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_vji(index,a1,a2,a3) {
-  var sp = stackSave();
-  try {
-    dynCall_vji(index,a1,a2,a3);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viji(index,a1,a2,a3,a4) {
-  var sp = stackSave();
-  try {
-    dynCall_viji(index,a1,a2,a3,a4);
+    dynCall_viidiji(index,a1,a2,a3,a4,a5,a6,a7);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22901,6 +21419,28 @@ function invoke_jjiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12) {
   }
 }
 
+function invoke_vji(index,a1,a2,a3) {
+  var sp = stackSave();
+  try {
+    dynCall_vji(index,a1,a2,a3);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiiiijiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
+  var sp = stackSave();
+  try {
+    return dynCall_iiiiijiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
 function invoke_jjji(index,a1,a2,a3,a4,a5) {
   var sp = stackSave();
   try {
@@ -22923,10 +21463,32 @@ function invoke_iiji(index,a1,a2,a3,a4) {
   }
 }
 
-function invoke_iiiiijiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
+function invoke_iiiiiiiiiji(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
   var sp = stackSave();
   try {
-    return dynCall_iiiiijiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9);
+    return dynCall_iiiiiiiiiji(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iijiii(index,a1,a2,a3,a4,a5,a6) {
+  var sp = stackSave();
+  try {
+    return dynCall_iijiii(index,a1,a2,a3,a4,a5,a6);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_vijii(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    dynCall_vijii(index,a1,a2,a3,a4,a5);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -22938,28 +21500,6 @@ function invoke_jijii(index,a1,a2,a3,a4,a5) {
   var sp = stackSave();
   try {
     return dynCall_jijii(index,a1,a2,a3,a4,a5);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viidiji(index,a1,a2,a3,a4,a5,a6,a7) {
-  var sp = stackSave();
-  try {
-    dynCall_viidiji(index,a1,a2,a3,a4,a5,a6,a7);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viiji(index,a1,a2,a3,a4,a5) {
-  var sp = stackSave();
-  try {
-    dynCall_viiji(index,a1,a2,a3,a4,a5);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -23004,6 +21544,28 @@ function invoke_iijiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
   var sp = stackSave();
   try {
     return dynCall_iijiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiji(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    dynCall_viiji(index,a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiiijii(index,a1,a2,a3,a4,a5,a6,a7) {
+  var sp = stackSave();
+  try {
+    return dynCall_iiiijii(index,a1,a2,a3,a4,a5,a6,a7);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
